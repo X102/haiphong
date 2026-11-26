@@ -1,0 +1,40 @@
+# Bản 3.21.1: nhập toạ độ (ô tìm trên bản đồ, hành chính tại điểm, dán vào trang): thập phân, độ-phút-giây, UTM, VN-2000, đường dẫn bản đồ
+R3211 = [
+("không hiểu toạ độ", "координаты не распознаны", "coordinates not recognised"),
+("toạ độ ngoài phạm vi: vĩ độ trong ±90°, kinh độ trong ±180°", "координаты вне допустимого диапазона: широта в пределах ±90°, долгота в пределах ±180°", "coordinates out of range: latitude within ±90°, longitude within ±180°"),
+("không tìm thấy toạ độ trong đường dẫn", "в ссылке не найдены координаты", "no coordinates found in the link"),
+("VN-2000 cần hai số X (bắc) và Y (đông), ví dụ: VN2000 105°45' X=2314000 Y=567000", "для VN-2000 нужны два числа X (север) и Y (восток), например: VN2000 105°45' X=2314000 Y=567000", "VN-2000 needs two numbers X (north) and Y (east), e.g. VN2000 105°45' X=2314000 Y=567000"),
+("KTT", "осевой мер.", "CM"),
+("KTT VN-2000", "Осевой меридиан VN-2000", "VN-2000 central meridian"),
+("múi", "зона", "zone"),
+("KTT mặc định", "осевой меридиан по умолчанию", "default central meridian"),
+("UTM: toạ độ đông (E) phải trong khoảng 100 000 .. 900 000 m", "UTM: восточная координата (E) должна быть в пределах 100 000 .. 900 000 м", "UTM: easting (E) must be within 100 000 .. 900 000 m"),
+("UTM cần hai số: toạ độ đông (E) và bắc (N)", "для UTM нужны два числа: восточная (E) и северная (N) координаты", "UTM needs two numbers: easting (E) and northing (N)"),
+("phút, giây phải nhỏ hơn 60 (độ, phút nguyên khi có phần sau)", "минуты и секунды должны быть меньше 60 (градусы и минуты целые, если далее указаны минуты, секунды)", "minutes and seconds must be below 60 (whole degrees and minutes when followed by minutes, seconds)"),
+("hiểu là vĩ độ, kinh độ", "понято как широта, долгота", "read as latitude, longitude"),
+("kinh độ, vĩ độ", "долгота, широта", "longitude, latitude"),
+("Toạ độ", "Координаты", "Coordinates"),
+("sao chép", "копировать", "copy"),
+("Tra cứu điểm", "Справка по точке", "Point lookup"),
+("Thêm điểm mẫu", "Добавить точку выборки", "Add sample point"),
+("Vùng tròn", "Круговая область", "Circular area"),
+("bỏ dấu", "убрать метку", "remove marker"),
+("đã sao chép: {s}", "скопировано: {s}", "copied: {s}"),
+("toạ độ nhập: {t}", "введённые координаты: {t}", "entered coordinates: {t}"),
+("đã thêm điểm mẫu tại {t}", "добавлена точка выборки в {t}", "sample point added at {t}"),
+("bán kính phải từ 10 m", "радиус должен быть не меньше 10 м", "radius must be at least 10 m"),
+("đã tạo vùng tròn bán kính {r} m ({a})", "создана круговая область радиусом {r} м ({a})", "circular area of radius {r} m created ({a})"),
+("tìm xã, thành phố hoặc nhập toạ độ…", "поиск населённого пункта или ввод координат…", "search a place or enter coordinates…"),
+("Tên xã, thành phố; hoặc toạ độ: 20.8652, 106.6838 · 20°51'55\"N 106°41'02\"E · UTM 48Q 571234 2307456 · VN2000 105°45' X Y · đường dẫn Google Maps",
+ "Название населённого пункта или координаты: 20.8652, 106.6838 · 20°51'55\"N 106°41'02\"E · UTM 48Q 571234 2307456 · VN2000 105°45' X Y · ссылка Google Maps",
+ "Place name, or coordinates: 20.8652, 106.6838 · 20°51'55\"N 106°41'02\"E · UTM 48Q 571234 2307456 · VN2000 105°45' X Y · Google Maps link"),
+("Tìm xã, thành phố theo tên, hoặc đến một toạ độ", "Поиск по названию или переход к координатам", "Search by name, or go to coordinates"),
+("hoặc nhập toạ độ, Enter", "или введите координаты, Enter", "or enter coordinates, Enter"),
+("Tìm", "Найти", "Find"),
+]
+HELP3211 = {
+  "ru": ("<li><b>Комплексный мониторинг (3.21)</b>", """
+    <li><b>Ввод координат (3.21.1)</b>: координаты вводятся в поле поиска на карте (🔎): десятичные градусы (20.8652, 106.6838; с десятичной запятой 20,8652; 106,6838), градусы-минуты-секунды (20°51'55"N 106°41'02"E, обозначения полушарий N/S/E/W, вьетнамские обозначения или с.ш./в.д.), UTM (48Q 571234 2307456, EPSG:32648 ...), VN-2000 (VN2000 105°45' X Y, зона 3° или 6°), ссылки Google Maps, OpenStreetMap, Яндекс. Метка точки показывает координаты во всех формах для копирования (десятичные, ГМС, UTM, VN-2000 с выбором осевого меридиана) и кнопки: справка по точке, точка выборки, административная единица, круговая область радиусом r. В режиме «админ. единица в точке» есть поле ввода координат вместо щелчка. Координаты этих форматов, вставленные на страницу (Ctrl+V), создают точку выборки.</li>"""),
+  "en": ("<li><b>Comprehensive monitoring (3.21)</b>", """
+    <li><b>Coordinate entry (3.21.1)</b>: type coordinates into the map search box (🔎): decimal degrees (20.8652, 106.6838; decimal comma 20,8652; 106,6838), degrees-minutes-seconds (20°51'55"N 106°41'02"E, hemisphere letters N/S/E/W, Vietnamese letters or Russian с.ш./в.д.), UTM (48Q 571234 2307456, EPSG:32648 ...), VN-2000 (VN2000 105°45' X Y, 3° or 6° zone), Google Maps, OpenStreetMap, Yandex links. The point marker lists the coordinates in every form for copying (decimal, DMS, UTM, VN-2000 with a selectable central meridian) with buttons: point lookup, add sample point, admin unit at point, circular area of radius r. In admin-unit-at-point mode a coordinate box replaces clicking. Coordinates in these forms pasted on the page (Ctrl+V) create a sample point.</li>"""),
+}

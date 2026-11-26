@@ -666,6 +666,11 @@ _co = {r[0] for r in R}
 R = R + [r for r in R321 if r[0] not in _co]             # bản 3.21: giám sát toàn diện, hành chính tại điểm, xuất nhiều kỳ, báo cáo tổng hợp
 for L_, (moc, them) in HELP321.items():
     h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
+from gen_i18n_v3211 import R3211, HELP3211
+_co = {r[0] for r in R}
+R = R + [r for r in R3211 if r[0] not in _co]           # bản 3.21.1: nhập toạ độ
+for L_, (moc, them) in HELP3211.items():
+    h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
 out = {"ru": {}, "en": {}}
 for vi, ru, en in R:
     out["ru"][vi] = ru; out["en"][vi] = en
