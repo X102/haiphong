@@ -332,6 +332,8 @@ function vgBB() {
     const ids = vgXaChon();
     if (!ids.length) throw new Error(pv === "xads" ? T("chưa chọn xã nào trong danh sách (hoặc Ctrl + nhấp lên bản đồ để chọn xã)") : T("chưa có xã: nạp ranh giới xã, hoặc đặt điểm mẫu trong một xã"));
     VG.xa.filter(x => ids.includes(x.i)).forEach(x => gop(x.bb));
+  } else if (/^gop:/.test(pv) && typeof xgPV === "function") {      // bản 3.20: vùng vẽ trên bản đồ hoặc vùng gộp xã
+    gop(xgPV(pv.slice(4)).bb);
   } else {
     const km = pv === "bk" ? vgKm() : Math.max(0.2, +vg$("vgTam").value || 3);
     VG.pos.forEach(h => { const m = CORE.to3857(h.lon, h.lat), r = km * 1000 / Math.cos(h.lat * Math.PI / 180); gop([m[0] - r, m[1] - r, m[0] + r, m[1] + r]); });
@@ -529,6 +531,7 @@ function vgMatNaDa(D, groups, neg, prm, y) {
   let scope = null;
   if (prm.pv === "bk") scope = CORE.circleScope(g, VG.pos.map(h => [h.lon, h.lat]), prm.R_km * 1000);
   if ((prm.pv === "xa" || prm.pv === "xads") && D.xaIdx) { const ids = new Set(vgXaChon()); scope = new Uint8Array(N); for (let i = 0; i < N; i++) if (ids.has(D.xaIdx[i])) scope[i] = 1; }
+  if (/^gop:/.test(prm.pv || "")) scope = vgPhamGop(g, prm.pv);
   // bản 2.3: chỗ đã có chủ (vùng lưu cùng năm) và miền của từng điểm mẫu
   const B = prm.tru && prm.tru !== "khong" ? vgKhoa(g, y == null ? D.y : y, D.cache || (D.cache = {})) : null;
   const all = prm.tru === "het", gcode = groups.map(G => !G.ma ? 0 : (B && B.ma[G.ma]) || -1);
@@ -553,6 +556,9 @@ function vgMatNaDa(D, groups, neg, prm, y) {
     masks[G.ma] = vgApLoai(m, g, G.ma);
   });
   return {masks, d: r.d, cls: r.cls, khoa: B ? {n: B.n, nKhu: B.nKhu} : null};
+}
+function vgPhamGop(g, pv) {                 // bản 3.20: phạm vi là một vùng vẽ trên bản đồ (hay vùng gộp xã) -> mặt nạ trên lưới g
+  const G = xgPV(pv.slice(4)); return CORE.rasterizeRings(CORE.polysToPixRings(g, G.mp), g.w, g.h);
 }
 function vgMatNa(D, pos, neg, prm) {       // một lớp (tương thích bản 2.0)
   const R = vgMatNaDa(D, [{ma: "", hat: pos}], neg, prm); return {m: R.masks[""], d: R.d};
@@ -1323,7 +1329,7 @@ function vgPVHien() {                        // hiện đúng ô nhập theo ph�
   vg$("vung").querySelector("[data-vgr]").hidden = !(pv === "bk" || hl === "r");
   vg$("vung").querySelector("[data-vgt]").hidden = pv !== "lien";
   vg$("vgXaW").hidden = pv !== "xads";
-  vg$("vgPVGiai").textContent = T(PV_GIAI[pv] || "") + (HL_GIAI[hl] ? " " + T(HL_GIAI[hl]) : "");
+  vg$("vgPVGiai").textContent = T(PV_GIAI[pv] || (/^gop:/.test(pv) ? "Tìm mọi chỗ giống mẫu trong vùng chọn (vùng vẽ trên bản đồ hoặc vùng gộp xã)." : "")) + (HL_GIAI[hl] ? " " + T(HL_GIAI[hl]) : "");
   if ((pv === "xa" || pv === "xads" || hl === "xa") && !VG.xa && MAN && MAN.ranh_gioi_xa) vgTaiXaHF();
   vgVeXaDung();
 }

@@ -16,6 +16,7 @@ function ngPhanLop(D, groups, neg, prm) {         // như vgMatNaDa nhưng khôn
   let scope = null;
   if (prm.pv === "bk") scope = CORE.circleScope(g, VG.pos.map(h => [h.lon, h.lat]), prm.R_km * 1000);
   if ((prm.pv === "xa" || prm.pv === "xads") && D.xaIdx) { const ids = new Set(vgXaChon()); scope = new Uint8Array(N); for (let i = 0; i < N; i++) if (ids.has(D.xaIdx[i])) scope[i] = 1; }
+  if (/^gop:/.test(prm.pv || "") && typeof vgPhamGop === "function") scope = vgPhamGop(g, prm.pv);    // bản 3.20: vùng vẽ, vùng gộp
   const B = prm.tru && prm.tru !== "khong" ? vgKhoa(g, D.y, D.cache || (D.cache = {})) : null;
   const all = prm.tru === "het", gcode = groups.map(G => !G.ma ? 0 : (B && B.ma[G.ma]) || -1);
   if (hl === "all" && !B) return CORE.distSelMulti(D.F, D.nf, N, D.valid, groups.map(G => G.hat.map(s => s.v)), neg.map(s => s.v), 99, scope);

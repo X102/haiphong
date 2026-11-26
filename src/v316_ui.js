@@ -51,18 +51,19 @@ function xbLoatVe() {                             // hiện khối "Nhiều năm
   w.querySelectorAll("[data-gh]").forEach(e => { e.hidden = XBL.che !== "ghep"; });
   xb$("xbLoatNamW").hidden = XBL.che === "mot";
   const chon = new Set(xbLoatNamChon(L));
-  xb$("xbLoatNam").innerHTML = L.nam.map(y => `<label><input type="checkbox" value="${y}"${chon.has(y) ? " checked" : ""}> ${y}</label>`).join("");
+  xb$("xbLoatNam").innerHTML = L.nam.map(y => `<label><input type="checkbox" value="${y}"${chon.has(y) ? " checked" : ""}> ${esc(L.nhan ? L.nhan(y) : String(y))}</label>`).join("");
   xb$("xbLoatNam").querySelectorAll("input").forEach(i => { i.onchange = () => { XBL.nam[XB.nd] = [...xb$("xbLoatNam").querySelectorAll("input:checked")].map(x => +x.value); xbLoatLuu(); xbLoatTT(); xbTDCapNhat(); }; });
   xbLoatTT();
 }
 function xbLoatTT() { const L = xbLoatND(); if (!L) return; const n = xbLoatNamChon(L).length;
-  xb$("xbLoatTT").textContent = XBL.che === "tep" ? T("{n} năm: {n} tệp", {n}) : T("{n} năm: {n} ô bản đồ", {n}); }
+  xb$("xbLoatTT").textContent = L.doiS ? (XBL.che === "tep" ? T("{n} kỳ: {n} tệp", {n}) : T("{n} kỳ: {n} ô bản đồ", {n})) : XBL.che === "tep" ? T("{n} năm: {n} tệp", {n}) : T("{n} năm: {n} ô bản đồ", {n}); }
 var _xbVeND316 = xbVeND;
 xbVeND = function () { const r = _xbVeND316.apply(this, arguments); xbLoatVe(); return r; };
 var _xbTDMac316 = xbTDMac;
 xbTDMac = function () {                           // bản đồ ghép: tiêu đề ghi khoảng năm
   const L = xbLoatBat() && XBL.che === "ghep" ? xbLoatND() : null; if (!L) return _xbTDMac316.apply(this, arguments);
   const ys = xbLoatNamChon(L); if (!ys.length) return _xbTDMac316.apply(this, arguments);
+  if (L.doiS) { const m = _xbTDMac316.apply(this, arguments); return {td: `${m.td} · ${L.nhan(ys[0])}–${L.nhan(ys[ys.length - 1])}`, pd: m.pd}; }   // bản 3.21: kỳ, chế độ
   const cu = L.s.nam; L.s.nam = ys[0];
   try { const m = _xbTDMac316.apply(this, arguments); return {td: String(m.td).split(String(ys[0])).join(namChu(ys)), pd: m.pd}; } finally { L.s.nam = cu; }
 };
@@ -71,10 +72,10 @@ if (typeof setLang === "function") { const _sl316 = setLang; setLang = function 
 /* ---------------- số liệu theo năm ---------------- */
 function xbLoatKhoa(m) { return (m.ramp ? m.ramp.join(",") : m.mau) + "|" + m.ten; }
 function xbLoatCG(L, ys) {                        // nhóm chú giải của từng năm và nhóm chung (hợp các mục)
-  const grs = ys.map(y => L.d.cg ? L.d.cg(Object.assign({}, L.s, {nam: y})) : null), muc = [];
+  const grs = ys.map(y => L.d.cg ? L.d.cg(Object.assign({}, L.s, L.doiS ? L.doiS(y) : {nam: y})) : null), muc = [];
   grs.forEach(gr => { if (gr) gr.muc.forEach(m => { if (!muc.some(q => xbLoatKhoa(q) === xbLoatKhoa(m))) muc.push(Object.assign({}, m, {ha: undefined})); }); });
   const g0 = grs.find(Boolean);
-  return {grs, chung: g0 ? {k: g0.k, tieuDe: String(g0.tieuDe).split(String(ys[grs.indexOf(g0)])).join(namChu(ys)), muc} : null};
+  return {grs, chung: g0 ? {k: g0.k, tieuDe: L.nhan ? String(g0.tieuDe).split(L.nhan(ys[grs.indexOf(g0)])).join(`${L.nhan(ys[0])}–${L.nhan(ys[ys.length - 1])}`) : String(g0.tieuDe).split(String(ys[grs.indexOf(g0)])).join(namChu(ys)), muc} : null};
 }
 async function xbLoatBang(L, ys, grs, E, mp) {   // -> {ys, hang: [{m, ha: [năm]}], tong: [năm]} hoặc null nếu không đếm được diện tích
   if (!grs.length || grs.some(gr => !gr || !gr.dem)) return null;
@@ -83,12 +84,13 @@ async function xbLoatBang(L, ys, grs, E, mp) {   // -> {ys, hang: [{m, ha: [năm
     const gr = grs[t], r = await gr.dem(E, mp); tong.push(r.tong || 0);
     gr.muc.forEach((m, j) => { const kh = xbLoatKhoa(m); let h = hang.find(q => q.kh === kh); if (!h) { h = {kh, m, ha: new Array(ys.length).fill(0)}; hang.push(h); } h.ha[t] += r.ha[j] || 0; });
   }
-  return {ys, hang: hang.filter(h => h.ha.some(v => v > 0)), tong};
+  return {ys, hang: hang.filter(h => h.ha.some(v => v > 0)), tong, nhan: L.nhan};      // bản 3.21: nhan = tên kỳ
 }
 function xbBangCSV(B) {                           // bảng diện tích -> CSV (ha và % mỗi năm)
-  const cot = ["lop"].concat(...B.ys.map(y => [`ha_${y}`, `pct_${y}`]));
-  const rows = B.hang.map(h => { const r = {lop: h.m.ten}; B.ys.forEach((y, t) => { r[`ha_${y}`] = +h.ha[t].toFixed(3); r[`pct_${y}`] = B.tong[t] > 0 ? +(100 * h.ha[t] / B.tong[t]).toFixed(3) : ""; }); return r; });
-  const tg = {lop: T("tổng có dữ liệu")}; B.ys.forEach((y, t) => { tg[`ha_${y}`] = +B.tong[t].toFixed(3); tg[`pct_${y}`] = 100; }); rows.push(tg);
+  const nh = y => (B.nhan ? v28TenTep(B.nhan(y)) : y);                 // bản 3.21: cột theo tên kỳ
+  const cot = ["lop"].concat(...B.ys.map(y => [`ha_${nh(y)}`, `pct_${nh(y)}`]));
+  const rows = B.hang.map(h => { const r = {lop: h.m.ten}; B.ys.forEach((y, t) => { r[`ha_${nh(y)}`] = +h.ha[t].toFixed(3); r[`pct_${nh(y)}`] = B.tong[t] > 0 ? +(100 * h.ha[t] / B.tong[t]).toFixed(3) : ""; }); return r; });
+  const tg = {lop: T("tổng có dữ liệu")}; B.ys.forEach((y, t) => { tg[`ha_${nh(y)}`] = +B.tong[t].toFixed(3); tg[`pct_${nh(y)}`] = 100; }); rows.push(tg);
   return "﻿" + CORE.toCSV(rows, cot);
 }
 function xbBangO(v, tong, kieu) {                 // chữ một ô của bảng
@@ -102,8 +104,8 @@ function xbBangDelta(h, B, kieu) {                // thay đổi năm cuối so 
 }
 function xbBangDo(g, B, kieu, ft, rong) {         // kích thước bảng (cỡ chữ ft), tên lớp cắt ngắn cho vừa bề rộng
   const pad = ft * 0.5, sw = ft * 1.1, coD = B.ys.length > 1;
-  const cot = B.ys.map((y, t) => Math.max(xbDo(g, String(y), ft, true), ...B.hang.map(h => xbDo(g, xbBangO(h.ha[t], B.tong[t], kieu), ft)), xbDo(g, xbBangO(B.tong[t], B.tong[t], kieu === "pct" ? "pct" : kieu), ft)) + 2 * pad);
-  const dCot = coD ? Math.max(xbDo(g, "Δ " + B.ys[0] + "–" + B.ys[B.ys.length - 1], ft, true), ...B.hang.map(h => xbDo(g, xbBangDelta(h, B, kieu), ft))) + 2 * pad : 0;
+  const cot = B.ys.map((y, t) => Math.max(xbDo(g, B.nhan ? B.nhan(y) : String(y), ft, true), ...B.hang.map(h => xbDo(g, xbBangO(h.ha[t], B.tong[t], kieu), ft)), xbDo(g, xbBangO(B.tong[t], B.tong[t], kieu === "pct" ? "pct" : kieu), ft)) + 2 * pad);
+  const dCot = coD ? Math.max(xbDo(g, "Δ " + (B.nhan ? B.nhan(B.ys[0]) + "–" + B.nhan(B.ys[B.ys.length - 1]) : B.ys[0] + "–" + B.ys[B.ys.length - 1]), ft, true), ...B.hang.map(h => xbDo(g, xbBangDelta(h, B, kieu), ft))) + 2 * pad : 0;
   const soW = cot.reduce((a, b) => a + b, 0) + dCot;
   let ten = Math.max(xbDo(g, T("Lớp"), ft, true), ...B.hang.map(h => sw + ft * 0.4 + xbDo(g, h.m.ten, ft)), xbDo(g, T("tổng có dữ liệu"), ft, true)) + 2 * pad;
   const tenMax = Math.max(rong - soW, rong * 0.25); if (ten > tenMax) ten = tenMax;
@@ -116,8 +118,8 @@ function xbVeBang(g, B, D, x, y, k, kieu, ghi) {  // vẽ bảng: hàng tiêu đ
   const xs = [x + D.ten]; D.cot.forEach(w => xs.push(xs[xs.length - 1] + w)); if (D.coD) xs.push(xs[xs.length - 1] + D.dCot);
   g.save(); g.fillStyle = "#f2f4f7"; g.fillRect(x, cy, D.w, rh); g.restore();
   xbChu(g, T("Lớp"), x + pad, cy + rh / 2, ft, "left", true);
-  B.ys.forEach((yy, t) => xbChu(g, String(yy), xs[t + 1] - pad, cy + rh / 2, ft, "right", true));
-  if (D.coD) xbChu(g, "Δ " + B.ys[0] + "–" + B.ys[B.ys.length - 1], xs[xs.length - 1] - pad, cy + rh / 2, ft, "right", true);
+  B.ys.forEach((yy, t) => xbChu(g, B.nhan ? B.nhan(yy) : String(yy), xs[t + 1] - pad, cy + rh / 2, ft, "right", true));
+  if (D.coD) xbChu(g, "Δ " + (B.nhan ? B.nhan(B.ys[0]) + "–" + B.nhan(B.ys[B.ys.length - 1]) : B.ys[0] + "–" + B.ys[B.ys.length - 1]), xs[xs.length - 1] - pad, cy + rh / 2, ft, "right", true);
   const dong = yy => { g.beginPath(); g.moveTo(x, yy); g.lineTo(x + D.w, yy); g.stroke(); };
   g.save(); g.strokeStyle = "#98a2b3"; g.lineWidth = Math.max(1, 0.6 * k); dong(cy); dong(cy + rh); g.restore(); cy += rh;
   B.hang.forEach(h => {
@@ -157,7 +159,7 @@ async function xbVeGhep(o, L, ys, tt) {           // -> {c, W, H, E, F, Fds, thi
   // bảng: cỡ chữ vừa bề rộng (đo trước bằng số giả, điền số thật sau khi biết khung)
   const kieu = XBL.bang, coBang = kieu && kieu !== "khong" && grs.length && grs.every(gr => gr && gr.dem);
   let Dg = null; const bot0 = bot;
-  if (coBang) { const gia = {ys, hang: [], tong: ys.map(() => 88888.8)}; xbLoatCG(L, ys).chung.muc.forEach(m => gia.hang.push({m, ha: ys.map(() => 88888.8)}));
+  if (coBang) { const gia = {ys, hang: [], tong: ys.map(() => 88888.8), nhan: L.nhan}; xbLoatCG(L, ys).chung.muc.forEach(m => gia.hang.push({m, ha: ys.map(() => 88888.8)}));
     let ft = fs * 0.78; Dg = xbBangDo(g, gia, kieu, ft, right - left); while (Dg.w > right - left && ft > fs * 0.45) { ft *= 0.92; Dg = xbBangDo(g, gia, kieu, ft, right - left); }
     bot -= Dg.h + fs * 0.6; }
   // lưới các ô: chọn số cột cho ô bản đồ lớn nhất (theo tỉ lệ phạm vi)
@@ -187,13 +189,14 @@ async function xbVeGhep(o, L, ys, tt) {           // -> {c, W, H, E, F, Fds, thi
     if (tt) tt(T("ô {i}/{n}: năm {y}…", {i: i + 1, n, y}));
     const ds = XB.lop.filter(s => s.on && s.op > 0 && by[s.k]).map(s => { const d = by[s.k];
       const doi = s.k === XB.nd || (XBL.theo !== false && Array.isArray(d.nam) && d.nam.includes(y));
+      if (L.doiS) return {s: s.k === XB.nd ? Object.assign({}, s, L.doiS(y)) : s, d};          // bản 3.21: kỳ, chế độ của lớp kết quả
       return {s: doi ? Object.assign({}, s, {nam: y}) : s, d}; });
     const R = await xbVeCacLop(g, Ei, F, ds, mp, k, fs, m => { if (tt) tt(T("ô {i}/{n}: năm {y}…", {i: i + 1, n, y}) + " " + m); }, cache);
     R.thieu.forEach(t => thieu.add(t));
     const cot = i % C_;
     xbLuoi(g, Ei, Object.assign({}, o, {nhanX: i + C_ >= n, nhanY: cot === 0}), fs, k);
     if (o.khung !== false) { g.save(); g.strokeStyle = "#111"; g.lineWidth = Math.max(1, 1.1 * k); g.setLineDash([]); g.strokeRect(F.x, F.y, F.w, F.h); g.restore(); }
-    xbChu(g, String(y), F.x + F.w / 2, F.y - (coNhan ? fs * 0.45 + fs * 0.62 : fs * 0.62), fs * 1.1, "center", true);
+    xbChu(g, L.nhan ? L.nhan(y) : String(y), F.x + F.w / 2, F.y - (coNhan ? fs * 0.45 + fs * 0.62 : fs * 0.62), fs * 1.1, "center", true);
   }
   cache.clear();
   // vùng trống cuối lưới (khi số năm không chia hết số cột): đặt mũi tên bắc, thước tỉ lệ (và chú giải nếu chọn "trong khung")
@@ -242,6 +245,7 @@ function xbThuocO(g, E, fs, dpi, x, y, maxW) {    // thước tỉ lệ ở vị
 /* ---------------- chạy: xem trước, xuất ---------------- */
 function xbLoatTieuDe(L, y, o0) {                 // tiêu đề, phụ đề của năm y khi xuất từng năm
   const tay = XB.o.tdTay && XB.o.tdTay.nd === XB.nd;
+  if (L.doiS) { const m = tay ? {td: o0.tieuDe, pd: o0.phuDe} : _xbTDMac316(); return {td: `${m.td || ""} · ${L.nhan(y)}`, pd: m.pd}; }   // bản 3.21
   if (!tay) { const cu = L.s.nam; L.s.nam = y; try { const m = _xbTDMac316(); return {td: m.td, pd: m.pd}; } finally { L.s.nam = cu; } }
   let td = o0.tieuDe || "", co = false;
   L.nam.forEach(v => { if (td.includes(String(v))) { td = td.split(String(v)).join(String(y)); co = true; } });
@@ -252,7 +256,7 @@ xbChay = async function (xem) {
   if (!xbLoatBat()) return _xbChay316.apply(this, arguments);
   const L = xbLoatND(), tok = ++XB.tok, o0 = Object.assign({}, xbDoc()), tt = s => { if (tok === XB.tok) xb$("xbTT").textContent = s; };
   const ys = xbLoatNamChon(L); if (!ys.length) { tt(T("chọn ít nhất một năm")); return; }
-  const cu = L.s.nam, nguonTay = !!XB.o.nguonTay;
+  const cu = L.s.nam, cuMd = L.s.md, nguonTay = !!XB.o.nguonTay;
   try {
     if (xem) { const Wv = xb$("xbXem").parentElement.clientWidth || 700; o0.dpi = Math.max(20, Math.min(96, Math.floor(Wv / (o0.w / 2.54)))); }
     const xemCanvas = R => { const cv = xb$("xbXem"); cv.width = R.W; cv.height = R.H; cv.getContext("2d").drawImage(R.c, 0, 0); };
@@ -274,28 +278,29 @@ xbChay = async function (xem) {
     const geoTif = !xem && o0.dd === "tif", tep = [], thieu = new Set(), bang = {ys: [], hang: [], tong: []};
     let coBang = true, R0 = null;
     for (let i = 0; i < (xem ? 1 : ys.length); i++) {
-      const y = ys[i]; L.s.nam = y; const m = xbLoatTieuDe(L, y, o0), o = Object.assign({}, o0, {tieuDe: m.td, phuDe: m.pd});
+      const y = ys[i]; if (L.doiS) Object.assign(L.s, L.doiS(y)); else L.s.nam = y; const m = xbLoatTieuDe(L, y, o0), o = Object.assign({}, o0, {tieuDe: m.td, phuDe: m.pd});
       if (!nguonTay) o.nguon = xbNguonMac(o);
-      const R = await xbVe(geoTif ? Object.assign({}, o, {chiKhung: true}) : o, s => tt(T("năm {y} ({i}/{n}): {s}", {y, i: i + 1, n: ys.length, s}))); if (tok !== XB.tok) return;
+      const R = await xbVe(geoTif ? Object.assign({}, o, {chiKhung: true}) : o, s => tt(T("năm {y} ({i}/{n}): {s}", {y: L.nhan ? L.nhan(y) : y, i: i + 1, n: ys.length, s}))); if (tok !== XB.tok) return;
       R.thieu.forEach(t => thieu.add(t));
       if (xem) { xemCanvas(R); tt(T("xem trước năm {y} (xuất sẽ tạo {n} tệp)", {y, n: ys.length}) + ghiThieu(R.thieu)); return R; }
       tep.push(...await xbTep(R, o, xbTenTep(o), geoTif)); R0 = R;
       const gr = L.d.cg ? L.d.cg(L.s) : null;
       if (coBang && gr && gr.dem) { const PV = xbPhamVi(o.pham || XB.pham), mp = o.cat && PV.mp ? PV.mp : null, r = await gr.dem(R.E, mp);
-        bang.ys.push(y); bang.tong.push(r.tong || 0);
+        bang.ys.push(y); bang.tong.push(r.tong || 0); if (L.nhan) bang.nhan = L.nhan;
         gr.muc.forEach((mm, j) => { const kh = xbLoatKhoa(mm); let h = bang.hang.find(q => q.kh === kh); if (!h) { h = {kh, m: mm, ha: []}; bang.hang.push(h); } h.ha[bang.ys.length - 1] = r.ha[j] || 0; }); }
       else coBang = false;
     }
-    L.s.nam = null; const oz = Object.assign({}, o0, {tieuDe: XB.o.tdTay && XB.o.tdTay.nd === XB.nd ? o0.tieuDe : String(xbLoatTieuDe(L, ys[0], o0).td).split(String(ys[0])).join(namChu(ys))});
+    L.s.nam = null; if (L.doiS) L.s.md = cuMd;
+    const oz = Object.assign({}, o0, {tieuDe: L.doiS ? `${o0.tieuDe || ""} ${L.nhan(ys[0])}-${L.nhan(ys[ys.length - 1])}` : XB.o.tdTay && XB.o.tdTay.nd === XB.nd ? o0.tieuDe : String(xbLoatTieuDe(L, ys[0], o0).td).split(String(ys[0])).join(namChu(ys))});
     const goc = xbTenTep(oz);
     if (coBang && bang.ys.length) { bang.hang.forEach(h => { for (let t = 0; t < bang.ys.length; t++) h.ha[t] = h.ha[t] || 0; }); bang.hang = bang.hang.filter(h => h.ha.some(v => v > 0));
       tep.push({ten: goc + "_bang_dien_tich.csv", du: xbBangCSV(bang)}); }
     const du = XH.zip(tep.map(f => ({ten: f.ten, du: f.du}))), ten = goc + ".zip";
     v28Tai(ten, du, "application/zip");
-    tt(T("đã xuất {f}: {n} năm, {k} tệp", {f: ten, n: ys.length, k: tep.length}) + (R0 ? `, ${R0.W} × ${R0.H} ${T("điểm ảnh")}` : "") + ghiThieu([...thieu]));
+    tt(T(L.doiS ? "đã xuất {f}: {n} kỳ, {k} tệp" : "đã xuất {f}: {n} năm, {k} tệp", {f: ten, n: ys.length, k: tep.length}) + (R0 ? `, ${R0.W} × ${R0.H} ${T("điểm ảnh")}` : "") + ghiThieu([...thieu]));
     return {ten, du, tep: tep.map(f => f.ten), bang};
   } catch (e) { tt(T("lỗi: ") + (/tainted|insecure|SecurityError/i.test(String(e && (e.name + e.message))) ? T("một lớp ảnh không cho tải chéo nên trình duyệt chặn xuất: tắt lớp đó hoặc đổi ảnh nền rồi thử lại") : (e.message || e))); }
-  finally { L.s.nam = cu; }
+  finally { L.s.nam = cu; if (L.doiS) L.s.md = cuMd; }
 };
 
 /* =============================== BẢN 3.16.1 =============================== */
