@@ -681,6 +681,11 @@ _co = {r[0] for r in R}
 R = R + [r for r in R3213 if r[0] not in _co]           # bản 3.21.3: nhiều nguồn một lần, đối chiếu nguồn, tệp lớn không đơ
 for L_, (moc, them) in HELP3213.items():
     h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
+from gen_i18n_v322 import R322, HELP322
+_co = {r[0] for r in R}
+R = R + [r for r in R322 if r[0] not in _co]             # bản 3.22: đường bờ DSAS, hành chính chi tiết, khí hậu và nguyên nhân, Sentinel-3, Sentinel-5P
+for L_, (moc, them) in HELP322.items():
+    h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
 out = {"ru": {}, "en": {}}
 for vi, ru, en in R:
     out["ru"][vi] = ru; out["en"][vi] = en

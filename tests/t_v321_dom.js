@@ -51,7 +51,7 @@ const VIET = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếề
   const nV0 = E("vnDS().length");
   ev("down", 450, 350); ev("up", 450, 350);
   await until(() => /cấp hành chính chứa điểm|không tìm được/.test(($("vnHC") || {}).textContent || ""), 15000, "tra hành chính");
-  const NQ = E("NOMI"), ds = E("HC.ds.map(x => [x.id, x.ten, x.kieu])");
+  const NQ = E("NOMI").filter(q => q.poly), ds = E("HC.ds.map(x => [x.id, x.ten, x.kieu])");   // bản 3.22: hỏi trước điểm chi tiết (zoom 18, không đa giác); Overpass, details không có thì quay về hỏi theo mức phóng
   const gian = NQ.slice(1).map((q, i) => q.t - NQ[i].t);
   ok(NQ.length === 7 && NQ.map(q => q.z).join() === "3,5,8,10,12,14,16" && NQ.every(q => q.poly && q.lang === "vi") && Math.min(...gian) >= 1000,
      `hỏi Nominatim đủ 7 cấp, xin đa giác, theo ngôn ngữ trang, cách nhau ≥ 1 s (tối thiểu ${Math.min(...gian)} ms)`);
@@ -73,7 +73,7 @@ const VIET = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếề
   // ---------- 3. bảng Giám sát
   w.document.querySelector('#vnDung [data-dung="gs"]').click(); await until(() => !$("gsP").hidden, 3000, "mở Giám sát");
   ok($("gsVung").value === "gop:" + G1.id && /vùng nghiên cứu: Кизлярский район/.test($("gsVung").selectedOptions[0].textContent), "mở bảng Giám sát với vùng đã chọn: " + $("gsVung").selectedOptions[0].textContent);
-  ok($("gsNguon").options.length === 7 && [...$("gsNguon").options].map(o => o.value).join() === "s2,ls,hls,mod09,mod13,mod11,s1", "7 nguồn ảnh: S2, Landsat, HLS, MODIS phản xạ, MODIS NDVI/EVI, MODIS nhiệt độ, Sentinel-1");
+  ok([...$("gsNguon").options].map(o => o.value).join().startsWith("s2,ls,hls,mod09,mod13,mod11,s1"), "7 nguồn ảnh: S2, Landsat, HLS, MODIS phản xạ, MODIS NDVI/EVI, MODIS nhiệt độ, Sentinel-1 (bản 3.22 thêm Sentinel-3, Sentinel-5P)");
   const moCS = () => E(`[...document.querySelectorAll("#gsCS input")].filter(i => !i.disabled).map(i => i.value).join()`);
   dat("gsNguon", "mod13"); const m13 = moCS(); dat("gsNguon", "s1"); const s1 = moCS(); dat("gsNguon", "hls"); const hls = moCS(); dat("gsNguon", "ls"); const lsC = moCS(); dat("gsNguon", "s2"); const s2 = moCS();
   ok(m13 === "MOD_NDVI,MOD_EVI" && s1 === "VVDB,VHDB,RVI,VHVV" && !/NDRE|NDCI|LST|MOD_/.test(hls) && /MNDWI/.test(hls) && /LST/.test(lsC) && !/LSTD/.test(lsC) && /NDRE/.test(s2) && /NDCI/.test(s2) && !/LST|VVDB|MOD_/.test(s2),

@@ -76,7 +76,7 @@ const mDen = (a, b) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320
     return F1(u, o); }; hcCho = async () => {}; 0`);
   E("TD.lop.getLayers()[0].openPopup()"); await sleep(20);
   pop().querySelector('[data-td="hc"]').click(); await until(() => /cấp hành chính chứa điểm/.test(($("vnHC") || {}).textContent || ""), 8000, "hành chính");
-  ok(E("NOMI.length") === 7 && E("NOMI[0].lat") === "20.865200" && E("NOMI[0].lon") === "106.683800" && E("HC.ds.length") === 1, "Hành chính tại điểm: hỏi Nominatim đúng toạ độ nhập (20.865200, 106.683800)");
+  ok(E("NOMI.filter(q => q.z !== 18).length") === 7 && E("NOMI[0].lat") === "20.865200" && E("NOMI[0].lon") === "106.683800" && E("HC.ds.length") === 1, "Hành chính tại điểm: hỏi Nominatim đúng toạ độ nhập (20.865200, 106.683800)");
   // đảo thứ tự khi mơ hồ, tên xã vẫn tìm được
   $("xaTimB").click(); $("xaTimB").click(); await sleep(20);
   await go("43.85, 46.71");
@@ -93,7 +93,7 @@ const mDen = (a, b) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320
   w.document.querySelector('#vnCC [data-ve="hc"]').click(); await sleep(50);
   ok(E("VN.mode") === "hc" && !$("tdHC").hidden, "chọn «Hành chính tại điểm»: hiện ô nhập toạ độ thay cho nhấp bản đồ");
   $("tdHCo").value = "VN2000 105°45' X=2314000 Y=567000"; $("tdHCo").dispatchEvent(new w.KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
-  await until(() => E("NOMI.length") === 7, 8000, "hành chính từ ô toạ độ");
+  await until(() => E("NOMI.filter(q => q.z !== 18).length") === 7, 8000, "hành chính từ ô toạ độ");
   ok(E("VN.mode") === null && $("tdHC").hidden && E("NOMI[0].lat") === KQ.vn1[0].toFixed(6) && E("NOMI[0].lon") === KQ.vn1[1].toFixed(6), `ô toạ độ (VN-2000): hỏi Nominatim tại ${KQ.vn1[0].toFixed(6)}, ${KQ.vn1[1].toFixed(6)}; tắt chế độ nhấp`);
   w.document.querySelector('#vnCC [data-ve="hc"]').click(); await sleep(30); key("Escape"); await sleep(20);
   ok($("tdHC").hidden && E("VN.mode") === null, "Esc: ô toạ độ ẩn cùng chế độ");

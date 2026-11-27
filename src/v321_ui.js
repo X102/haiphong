@@ -158,7 +158,8 @@ const GS_TINH = [["jrc", "JRC Global Surface Water (1984–2020): tần suất, 
                  ["dem", "Copernicus DEM GLO-30: độ cao"], ["chay", "MODIS MCD64A1: vùng cháy theo năm"]];
 const GS_MAC = {vung: "nhin", nguon: "s2", A: 2018, B: 2025, buoc: "nam", t1: 1, t2: 12, may: 50, toiDa: 24, luoi: 250, gop: ["tv"], cach: "cs", phu: 70,
                 cs: ["NDVI", "MNDWI", "NDBI", "NDTI"], them: [], tinh: ["jrc", "io"], op: 0.85};
-var GS_MB_TOI_DA = 1500, GS_MB_NANG = 600;             // bản 3.21.3: giới hạn, ngưỡng cảnh báo bộ nhớ kết quả (mọi nguồn)
+var GS_MB_TOI_DA = 1500, GS_MB_NANG = 600;
+const GS_HOOK = [], GS_HOOK_XONG = [];                   // bản 3.22: việc chạy thêm sau phân tích mỗi nguồn (đường bờ...), sau mọi nguồn (khí hậu...)             // bản 3.21.3: giới hạn, ngưỡng cảnh báo bộ nhớ kết quả (mọi nguồn)
 var GS = {o: Object.assign({}, GS_MAC, ls("laymau_hp_gs_v1") || {}), kqs: [], iKq: 0, kq: null, tok: 0, chay: false, hien: null, tab: "nd", xem: null};
 function gsLuu() { ls("laymau_hp_gs_v1", GS.o); }
 function gsTen(c) { return c.thuVien ? c.ten : T(c.ten); }               // tên chỉ số theo ngôn ngữ đang chọn (chỉ số thư viện giữ tên gốc)
@@ -365,7 +366,8 @@ function gsDsNg(o) { return [o.nguon].concat((o.dsNg || []).filter(n => n !== o.
 function gsTenNg(ng) { return T(GS_NG[ng].ten).split(" (")[0]; }
 function gsUoc(o, ng) {                                 // ước lượng số kỳ, lưới, bộ nhớ (một kỳ khi đọc; toàn bộ kết quả)
   ng = ng || o.nguon; const N0 = GS_NG[ng]; let V = null; try { V = tgVung(o.vung); } catch (e) { return null; } if (!V || !V.bb) return null;
-  const lat = CORE.m2ll((V.bb[0] + V.bb[2]) / 2, (V.bb[1] + V.bb[3]) / 2)[1], res0 = N0.res / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  const lat = CORE.m2ll((V.bb[0] + V.bb[2]) / 2, (V.bb[1] + V.bb[3]) / 2)[1], cl = Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  const res0 = (N0.loai === "sh" ? Math.min(N0.res, Math.max(20, Math.max(V.bb[2] - V.bb[0], V.bb[3] - V.bb[1]) * cl / 24)) : N0.res) / cl;   // bản 3.22: Sentinel Hub nội suy lên lưới ≥ 24 ô cho vùng nhỏ
   const g = CORE.gridFor(V.bb, o.luoi, {x0: 0, y1: 0, res0}), ky = gsKyDS(Object.assign({}, o, {A: Math.max(o.A, N0.nam0 || o.A)})), nb = N0.bang.length;
   const nC = gsCsChon(o).filter(id => gsCsBien(id, ng)).length + 1;
   return {g, V, ky, mb: Math.round(nb * o.toiDa * g.w * g.h * 4 / 1e6), mbKq: Math.round(nC * (o.gop || ["tv"]).length * ky.length * g.w * g.h * 4 / 1e6), res: g.res * Math.cos(lat * Math.PI / 180), lat, nC};
@@ -388,6 +390,7 @@ async function gsChay() {                               // bản 3.21.3: một h
     if (!Ks.length) throw new Error(hong.join("; "));
     GS.tienTo = ""; GS.tienPhan = null;
     Ks.slice(1).forEach(K2 => { if (!K2.tinhTk && Ks[0].tinhTk) { K2.tinhTk = Ks[0].tinhTk; K2.tinhTu = Ks[0].ng; } });   // thống kê tham chiếu (ha) dùng chung
+    for (const f of GS_HOOK_XONG) { try { await f(Ks, o, tok); } catch (e) { if (e.dung) throw e; (Ks[0].hookLoi = Ks[0].hookLoi || []).push(String(e.message || e)); } }
     GS.kqs = Ks; GS.iKq = 0; GS.kq = Ks[0]; GS.xem = null; GS.hong = hong; GS.so = Ks.length > 1 ? gsSoNguon(Ks) : null;
     gs$("gsKQ").hidden = false; gsTT(T("đang vẽ kết quả…")); await gsVeHet();
     const K = Ks[0], X = K.X0 || {};
@@ -422,6 +425,7 @@ async function gsChayMot(o, tok) {                       // một nguồn -> K
   }
   gsDung(X); if (o.tinh && o.tinh.length) { try { K.tinh = await gsTinh(X, o.tinh); } catch (e) { if (e.dung) throw e; K.tinhLoi = String(e.message || e); } }
   K.loi = X.loi; K.X0 = {loi: X.loi, loiMau: X.loiMau}; gsTT(T("đang phân tích…")); await gsPhanTich(K);
+  for (const f of GS_HOOK) { try { await f(K, o, tok); } catch (e) { if (e.dung) throw e; (K.hookLoi = K.hookLoi || []).push(String(e.message || e)); } }
   return K;
 }
 
@@ -1374,7 +1378,8 @@ async function bcTqChay(zip) {                          // bản 3.21.3: bất �
         `<p class="mu sm">${esc(T("Đầu, cuối: trung vị vùng; chỉ số đất, thực vật, xây dựng tính trên phần đất ổn định khi vùng có mặt nước thay đổi."))}</p>`;
       if (K.nuoc) { h += `<h3>${esc(T("Mặt nước và đường bờ"))}</h3>` + svg(gsSvgNuoc(K), T("Diện tích mặt nước theo kỳ (đã hiệu chỉnh theo độ phủ dữ liệu); vòng đỏ: kỳ bất thường không tính; vàng: trung vị năm; đường đứt: xu thế."));
         h += fig(await bcAnh(ctx, gsCanvas(K, "nuoc|cd|"), 1400), T("Chuyển đổi nước – đất giữa {a} và {b}: đỏ nước thành đất, xanh lơ đất thành nước, xanh đậm nước giữ nguyên.", {a: K.dau ? K.dau.nhan : "", b: K.cuoi ? K.cuoi.nhan : ""}), "bd");
-        h += fig(await bcAnh(ctx, gsCanvas(K, "nuoc|ts|"), 1400), T("Tần suất có nước qua các kỳ (trắng: chưa từng có nước, xanh đậm: luôn có nước)."), "bd"); }
+        h += fig(await bcAnh(ctx, gsCanvas(K, "nuoc|ts|"), 1400), T("Tần suất có nước qua các kỳ (trắng: chưa từng có nước, xanh đậm: luôn có nước)."), "bd");
+        if (K.bo && typeof bcBo === "function") { bcTqTT(T("đang dựng phần đường bờ…")); h += await bcBo(K, ctx, fig, svg, tab); } }
       const chiTiet = BCT.chiTiet === "tat" ? csDS : csDS.filter(c => { const m = gsMucDo(K, K.tk[c.id]).muc; return m === "ro" || m === "dau_hieu"; });
       if (chiTiet.length < csDS.length) h += `<p class="mu">${esc(T("Phần chi tiết dưới đây chỉ gồm các chỉ số có thay đổi ({n}/{t}); các chỉ số ổn định xem ở bảng tổng hợp.", {n: chiTiet.length, t: csDS.length}))}</p>`;
       let iCT = 0; for (const c of chiTiet) { bcDung(tok); bcTien(0.1 + 0.45 * iCT++ / Math.max(1, chiTiet.length)); bcTqTT(T("đang dựng phần {c}…", {c: gsTen(c)})); const R = K.tk[c.id];
@@ -1399,6 +1404,7 @@ async function bcTqChay(zip) {                          // bản 3.21.3: bất �
         for (const c of cs2.filter(c => { const m = gsMucDo(K2, K2.tk[c.id]).muc; return m === "ro" || m === "dau_hieu"; })) h2 += svg(gsSvgChuoi(K2, c.id, "tb"), T("{ng}, {c}: trung vị vùng theo kỳ.", {ng: gsTenNg(K2.ng), c: gsTen(c)}));
         them(T("Kết quả giám sát: {ng}", {ng: gsTenNg(K2.ng)}), h2); nguonDL.add(K2.ng); }
       bcTien(0.58); }
+    if (K && K.kh && BCT.muc.gs && typeof bcKH === "function") { bcTqTT(T("đang dựng phần khí hậu, thuỷ văn…")); them(T("Khí hậu, thuỷ văn và nguyên nhân có thể"), await bcKH(K, svg, tab)); }
     if (K && K.tinhTk && BCT.muc.tinh) { gsVeTinhKQ(); let h = gs$("gsTinhKQ").innerHTML;
       if (K.tinh && K.tinh.jrc) h += fig(await bcAnh(ctx, gsCanvas(K, "tinh|jrctr|"), 1400), T("JRC Global Surface Water: chuyển đổi mặt nước 1984–2020."), "bd");
       if (K.tinh && K.tinh.io) { const ys = Object.keys(K.tinh.io).sort(); if (ys.length) { h += fig(await bcAnh(ctx, gsCanvas(K, `tinh|io|${ys[0]}`), 900), `Esri LULC ${ys[0]}`, "bd"); if (ys.length > 1) h += fig(await bcAnh(ctx, gsCanvas(K, `tinh|io|${ys[ys.length - 1]}`), 900), `Esri LULC ${ys[ys.length - 1]}`, "bd"); } }
@@ -1429,7 +1435,8 @@ async function bcTqChay(zip) {                          // bản 3.21.3: bất �
           K.ky.map((p, k) => `<tr><td>${esc(p.nhan)}</td><td>${K.st[k].tim}</td><td>${K.st[k].dung}</td><td class="sm">${esc(K.st[k].ds.map(s => s.ngay).filter((v, i, a) => a.indexOf(v) === i).join(", "))}</td></tr>`).join("") + "</table>"); }
       const lic = [["s2", "Copernicus Sentinel-2 L2A (ESA), qua Element 84 Earth Search; giấy phép dữ liệu Copernicus"], ["ls", "USGS Landsat Collection 2 Level-2, qua Microsoft Planetary Computer; phạm vi công cộng"],
         ["hls", "NASA HLS v2.0 (LP DAAC), qua Microsoft Planetary Computer"], ["mod09", "NASA MODIS MOD09A1/MYD09A1 v6.1 (LP DAAC), qua Microsoft Planetary Computer"], ["mod13", "NASA MODIS MOD13Q1 v6.1 (LP DAAC), qua Microsoft Planetary Computer"],
-        ["mod11", "NASA MODIS MOD11A2 v6.1 (LP DAAC), qua Microsoft Planetary Computer"], ["s1", "Copernicus Sentinel-1 RTC, qua Microsoft Planetary Computer"]];
+        ["mod11", "NASA MODIS MOD11A2 v6.1 (LP DAAC), qua Microsoft Planetary Computer"], ["s1", "Copernicus Sentinel-1 RTC, qua Microsoft Planetary Computer"],
+        ["s3w", "Copernicus Sentinel-3 OLCI L2 (ESA/EUMETSAT), xử lý bởi Sentinel Hub trên Copernicus Data Space Ecosystem"], ["s3l", "Copernicus Sentinel-3 OLCI L2 (ESA/EUMETSAT), xử lý bởi Sentinel Hub trên Copernicus Data Space Ecosystem"], ["s5p", "Copernicus Sentinel-5P TROPOMI L2 (ESA), xử lý bởi Sentinel Hub trên Copernicus Data Space Ecosystem"]];
       h += `<h3>${esc(T("Nguồn dữ liệu và giấy phép"))}</h3><ul>` + lic.filter(([k]) => nguonDL.has(k)).map(([, s]) => `<li>${esc(T(s))}</li>`).join("") +
         (K && K.tinh ? (K.tinh.jrc ? `<li>${esc(T("JRC Global Surface Water v1.3 (Pekel et al., 2016)"))}</li>` : "") + (K.tinh.wc ? "<li>ESA WorldCover 10 m 2020 v100, 2021 v200 (CC BY 4.0)</li>" : "") +
           (K.tinh.io ? `<li>${esc(T("Esri, Impact Observatory: Annual LULC 10 m v02 (CC BY 4.0)"))}</li>` : "") + (K.tinh.dem ? "<li>Copernicus DEM GLO-30 (ESA)</li>" : "") + (K.tinh.chay ? "<li>NASA MODIS MCD64A1 v6.1</li>" : "") : "") +
@@ -1445,6 +1452,8 @@ async function bcTqChay(zip) {                          // bản 3.21.3: bất �
     tep.push({ten: goc + ".html", du: new Blob(G.parts, {type: "text/html"})}); G.tep.forEach(f => tep.push(f));
     const KsT = [K].concat(Kp).filter(Boolean), thuMuc = Kx => (KsT.length > 1 ? tenTep313(Kx.ng) + "/" : "");
     if (K && BCT.csv) { const cu = download; let csv = null; download = (ten, du) => { csv = {ten, du}; }; try { gsCSV(); } finally { download = cu; } if (csv) tep.push({ten: "so_lieu/" + csv.ten, du: csv.du}); }
+    for (const Kx of KsT) if (Kx.bo && Kx.bo.mc && typeof boGJ === "function") { tep.push({ten: `duong_bo/${thuMuc(Kx)}duong_bo_mat_cat.geojson`, du: JSON.stringify(boGJ(Kx))});
+      const rr = boCSVrows(Kx); if (rr.length) tep.push({ten: `duong_bo/${thuMuc(Kx)}mat_cat_dsas.csv`, du: CORE.toCSV(rr, Object.keys(rr[0]))}); }
     if (K && BCT.tif) { bcTqTT(T("đang ghi GeoTIFF…"));
       const tif = async (ten, Kx, bands) => { bcDung(tok); await bcTepThem(tep, ten, new Uint8Array(XH.tifGhi({w: Kx.g.w, h: Kx.g.h, bands, x0: Kx.g.x0, y1: Kx.g.y1, res: Kx.g.res, epsg: 3857, nodata: NaN}))); };
       for (const Kx of KsT) { for (const c of Kx.cs.filter(c => !c.an)) { await tif(`geotiff/${thuMuc(Kx)}${tenTep313(c.id)}_${gsGop0(Kx)}_moi_ky.tif`, Kx, Kx.anh[c.id][gsGop0(Kx)]);

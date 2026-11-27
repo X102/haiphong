@@ -35,7 +35,7 @@ const VIET = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếề
 
   // ---------- 1. chọn nguồn thêm
   const chip = E(`[...document.querySelectorAll("#gsNgThem input")].map(i => i.value).join()`);
-  ok(chip === "ls,hls,mod09,mod13,mod11,s1" && /Nguồn thêm \(đối chiếu\)/.test($("gsP").textContent) && $("gsA").options[0].textContent === "2017", "ô Nguồn thêm: mọi nguồn trừ nguồn chính; chỉ S2 thì năm từ 2017: " + chip);
+  ok(chip.startsWith("ls,hls,mod09,mod13,mod11,s1") && /Nguồn thêm \(đối chiếu\)/.test($("gsP").textContent) && $("gsA").options[0].textContent === "2017", "ô Nguồn thêm: mọi nguồn trừ nguồn chính; chỉ S2 thì năm từ 2017: " + chip);
   tich('#gsNgThem input[value="ls"]', true); await sleep(10);
   ok(E("GS.o.dsNg").join() === "ls" && $("gsA").options[0].textContent === "1984", "thêm Landsat: năm chọn được từ 1984 (năm sớm nhất của các nguồn)");
   dat("gsA", 2016); await sleep(10);

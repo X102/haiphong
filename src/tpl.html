@@ -1192,6 +1192,7 @@ svg.ic{width:15px;height:15px;flex:none;margin-right:5px;fill:none;stroke:curren
     <li><b>Nhập toạ độ (3.21.1)</b>: gõ toạ độ vào ô tìm trên bản đồ (🔎) để đến đúng điểm: độ thập phân (20.8652, 106.6838; dấu phẩy thập phân 20,8652; 106,6838), độ-phút-giây (20°51'55"N 106°41'02"E, chữ bán cầu B/N/Đ/T hoặc tiếng Nga с.ш./в.д.), UTM (48Q 571234 2307456, EPSG:32648 ...), VN-2000 (VN2000 105°45' X Y, múi 3° hoặc 6°), đường dẫn Google Maps, OpenStreetMap, Yandex. Dấu điểm có các dạng toạ độ để sao chép (thập phân, độ-phút-giây, UTM, VN-2000 theo kinh tuyến trục chọn được) và các nút: tra cứu điểm, thêm điểm mẫu, hành chính tại điểm, vùng tròn bán kính r. Khi chọn «hành chính tại điểm» có ô nhập toạ độ thay cho nhấp bản đồ. Dán toạ độ các dạng trên vào trang (Ctrl+V) tạo điểm mẫu như dán từ Google Earth.</li>
     <li><b>Giám sát tin cậy và báo cáo dễ hiểu (3.21.2)</b>: mỗi kỳ ghi phần diện tích vùng có ảnh quang đãng; kỳ phủ dưới ngưỡng (mặc định 70 %) không dùng, diện tích hiệu chỉnh theo độ phủ; kỳ bất thường (mây sót, bóng mây, sóng, băng tuyết) được phát hiện bằng trung vị trượt và loại khỏi xu thế; chuỗi tháng, quý tính xu thế theo mùa (so cùng tháng giữa các năm); so sánh đầu – cuối theo năm đầu và năm cuối đủ dữ liệu; chỉ số đất, thực vật, xây dựng tính trên phần đất ổn định để dịch chuyển đường bờ không làm sai xu thế. Thẻ Nhận định và báo cáo mở đầu bằng kết luận dễ hiểu: cái gì thay đổi, tin cậy đến đâu, nghĩa là gì, kiểm tra ở đâu (toạ độ), nên làm gì, cách đọc các số. Báo cáo gọn hơn: ảnh trung vị năm và theo tháng thay cho hàng chục tháng, bảng tổng hợp chỉ số, chi tiết chỉ cho chỉ số có thay đổi, ảnh JPEG.</li>
     <li><b>Nhiều nguồn một lần, tệp lớn không đơ (3.21.3)</b>: Giám sát toàn diện cho thêm các nguồn (Sentinel-2, Landsat, HLS, MODIS, Sentinel-1) bên cạnh nguồn chính; các nguồn chạy lần lượt trên cùng vùng, cùng chỉ số, mỗi nguồn từ năm có ảnh. Thẻ chuyển nguồn; khung «Đối chiếu các nguồn ảnh» so mặt nước và các chỉ số chung (NDVI và NDVI MODIS, EVI, LST): hướng, mức ý nghĩa của thay đổi, nhịp biến động theo năm; các cảm biến độc lập cùng kết quả thì kết luận được củng cố, mâu thuẫn thì cảnh báo. Ước lượng bộ nhớ kết quả mọi nguồn, quá giới hạn thì không chạy. Tính toán dài chạy từng khúc, nhường luồng nên trang không «không phản hồi»; báo cáo mã hoá ảnh bất đồng bộ, lắp HTML và ZIP từng phần, có thanh tiến độ, ước tính dung lượng, nút Dừng; trong ZIP ảnh có thể tách thành tệp riêng.</li>
+    <li><b>Đường bờ, nguyên nhân biến động, dữ liệu mới (3.22)</b>: sau mỗi lần giám sát có mặt nước, trang tự đo dịch chuyển đường bờ theo kiểu DSAS: đường bờ theo năm (chuỗi tháng, quý) hoặc theo kỳ, đường cơ sở tự động (đường bờ trung bình đã làm trơn), mặt cắt vuông góc cách đều, NSM, SCE, EPR, LRR kèm khoảng tin cậy 95 %, đoạn thay đổi tập trung, độ cao đường bờ theo DEM; thẻ «Đường bờ» có bản đồ mặt cắt, biểu đồ, bảng, xuất GeoJSON, CSV và mục trong báo cáo. Thẻ «Nguyên nhân» tải ERA5 (Open-Meteo), lưu lượng sông GloFAS, bức xạ NASA POWER, mực nước biển vệ tinh NOAA (TOPEX → Jason → Sentinel-6), trạm khí tượng NOAA và tính tương quan hạng với mặt nước, đường bờ, các chỉ số. «Hành chính tại điểm» liệt kê mọi cấp OpenStreetMap; mục geoBoundaries hiện ADM0–ADM5 của mọi quốc gia. Nguồn mới: Sentinel-3 OLCI (nước, đất) và Sentinel-5P (NO₂, CO, CH₄, SO₂, O₃, HCHO, sol khí) qua Copernicus Data Space bằng khoá của người dùng.</li>
     <li><b>GeoTIFF</b>: 255 là không có dữ liệu (khai báo nodata), 254 là không quy đổi được sang chú giải đã chọn; kèm tệp .qml cùng tên để QGIS hiện đúng màu và tên lớp.</li>
     <li><b>Độ trong suốt, kích thước</b>: bảng ảnh nền có mục độ trong suốt cho mọi lớp đang hiện; kéo mép bảng điều khiển, cột phải, dải dưới bản đồ để đổi cỡ (nhấp đúp để về mặc định); kéo góc dưới phải của các bảng nổi.</li>
     <li><b>Điện thoại</b>: bảng điều khiển là ngăn kéo dưới màn hình; chạm thanh trên cùng để thu gọn, mở vừa, mở hết, hoặc kéo lên xuống. Nút 🗂 mở ảnh nền và lớp đối chiếu, ⓘ bật thông tin điểm, ☰ đổi cỡ ngăn kéo. Trong chọn vùng, nút "− Loại trừ" thay cho Shift+nhấp; giữ lâu lên một mảng để xoá nhanh.</li>
@@ -2511,7 +2512,7 @@ const NOW = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/
 const ATTR = "Esri World Imagery, Wayback; Copernicus Sentinel-2";
 /*__WAYBACK__*/
 
-const VERSION = "3.21.3";
+const VERSION = "3.22";
 const KEY_STATE = "laymau_hp_state_v1", KEY_CFG = "laymau_hp_cfg_v1";
 const $ = id => document.getElementById(id);
 function ls(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || "null"); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
@@ -3712,6 +3713,8 @@ function setLang(l) {
 /*__V321__*/
 /*__V3211__*/
 /*__V3213__*/
+/*__DSASCORE__*/
+/*__V322__*/
 /*__PWA__*/
 </script>
 </body>
