@@ -139,13 +139,13 @@ const VIET = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếề
     for (let i = 0; i < K.N; i++) { if (K.vung && !K.vung[i]) continue; const X = G.X[i], Y = G.Y[i], a = ra[(i / w) | 0] / 1e4;
       K.ky.forEach((p, k) => { if (GEN.nuoc(X, Y, p.y)) ha[k] += a; });
       const d = GEN.nuoc(X, Y, 2019), c = GEN.nuoc(X, Y, 2023); if (d && c) ww += a; if (d && !c) wl += a; if (GEN.fy(Y) >= 0.5) bac += a; if (c) nuocLuon += a; }
-    const R = K.tk.NDVI; return {ha, wl, ww, bac, nuocLuon, kq: K.nuoc.ha, cd: K.nuoc.cdHa, sen: K.nuoc.sen.b, p: K.nuoc.mk.p, xuHa: R.xuHa, ndviSen: R.sen.b, ndtiSen: K.tk.NDTI.sen.b, cs: K.nuoc.cs}; })()`);
+    const R = K.tk.NDVI; return {ha, wl, ww, bac, nuocLuon, kq: K.nuoc.ha, cd: K.nuoc.cdHa, sen: K.nuoc.sen.b, p: K.nuoc.mk.p, xuHa: R.xuHa, dat: R.dat, ndviSen: R.sen.b, ndtiSen: K.tk.NDTI.sen.b, cs: K.nuoc.cs}; })()`);
   ok(nk.cs === "MNDWI" && nk.kq.every((v, k) => gan(v, nk.ha[k], 1e-6 * nk.ha[0])) && nk.ha[0] > nk.ha[4] * 2,
      `diện tích mặt nước theo kỳ = đáp án: ${nk.kq.map(v => v.toFixed(0)).join(" → ")} ha`);
   ok(gan(nk.cd[2], nk.wl, 1e-6 * nk.wl) && gan(nk.cd[1], nk.ww, 1e-6 * nk.ww) && nk.cd[3] === 0 && nk.sen < 0 && nk.p < 0.05,
      `chuyển đổi kỳ đầu → cuối: nước → đất ${nk.cd[2].toFixed(0)} ha, nước giữ ${nk.cd[1].toFixed(0)} ha, đất → nước 0; xu thế ${nk.sen.toFixed(0)} ha/năm, p = ${nk.p.toFixed(3)}`);
-  ok(nk.xuHa && gan(nk.xuHa[2], nk.bac, 1e-6 * nk.bac) && gan(nk.xuHa[1], nk.nuocLuon, 1e-6 * nk.nuocLuon) && nk.ndviSen > 0 && nk.ndtiSen > 0,
-     `xu thế từng điểm ảnh NDVI: tăng có ý nghĩa đúng nửa bắc (${nk.xuHa && nk.xuHa[2].toFixed(0)} ha), giảm có ý nghĩa đúng vùng nước suốt 5 năm (${nk.xuHa && nk.xuHa[1].toFixed(0)} ha); NDTI trong nước tăng`);
+  ok(nk.xuHa && gan(nk.xuHa[2], nk.bac, 1e-6 * nk.bac) && nk.xuHa[1] === 0 && nk.dat && nk.ndviSen > 0 && nk.ndtiSen > 0,
+     `xu thế từng điểm ảnh NDVI trên phần đất ổn định: tăng có ý nghĩa đúng nửa bắc (${nk.xuHa && nk.xuHa[2].toFixed(0)} ha), không có điểm giảm (vùng nước đã tách riêng); NDTI trong nước tăng`);
   const xuB = E(`(() => { const K = GS.kq, G = S2OC.luoiAnh(32638, K.g.bb, K.g.w, K.g.h), R = K.tk.NDVI.xu; let n = 0, lech = 0;
     for (let i = 0; i < K.N; i++) { if (K.vung && !K.vung[i] || GEN.fy(G.Y[i]) < 0.5) continue; const xs = K.ky.map(p => p.x), ys = K.ky.map((_, k) => K.anh.NDVI.tv[k][i]); const s = GSC.sen(xs, ys); lech = Math.max(lech, Math.abs(s.b - R.b[i])); n++; }
     return {n, lech}; })()`);
@@ -201,8 +201,8 @@ r = rasterio.open('/tmp/fx/gs_ndvi.tif'); a = r.read(); i = ${pix.i}; print(json
   const B1 = await E(`bcTqChay(false)`);
   const h1 = B1 && B1.html || "";
   const nHinh = (h1.match(/<figcaption>/g) || []).length, nBang = (h1.match(/class="cap"/g) || []).length;
-  ok(/<h2 id="s1">1\. Tóm tắt kết quả<\/h2>/.test(h1) && /2\. Vùng nghiên cứu/.test(h1) && /3\. Kết quả giám sát/.test(h1) && /4\. Dữ liệu, phương pháp và phụ lục/.test(h1) && (h1.match(/<li><a href="#s\d">/g) || []).length === 4,
-     "báo cáo HTML: mục lục 4 mục (tóm tắt, vùng nghiên cứu, kết quả giám sát, dữ liệu–phương pháp–phụ lục)");
+  ok(/<h2 id="s1">1\. Kết luận và khuyến nghị<\/h2>/.test(h1) && /2\. Vùng nghiên cứu/.test(h1) && /3\. Kết quả giám sát/.test(h1) && /4\. Dữ liệu, phương pháp và phụ lục/.test(h1) && (h1.match(/<li><a href="#s\d">/g) || []).length === 4,
+     "báo cáo HTML: mục lục 4 mục (kết luận và khuyến nghị, vùng nghiên cứu, kết quả giám sát, dữ liệu–phương pháp–phụ lục)");
   ok(nHinh >= 10 && new RegExp(`Hình ${nHinh}\\.`).test(h1) && new RegExp(`${nHinh} hình, ${nBang} bảng`).test(h1) && /data-ten="dien_tich_mat_nuoc"/.test(h1) && /NDVI: ảnh tổng hợp trung vị từng kỳ, 2019–2023/.test(h1),
      `hình đánh số liên tục (${nHinh} hình, ${nBang} bảng): bản đồ tổng quan, biểu đồ diện tích nước, ảnh ghép các kỳ từng chỉ số, xu thế`);
   ok(!/NDBI: ảnh tổng hợp/.test(h1) && /Copernicus Sentinel-2 L2A/.test(h1) && /OpenStreetMap/.test(h1) && !/undefined|NaN|\[object/.test(h1) && /đã tạo bao_cao_.*\.html: 4 mục/.test($("bctTT").textContent),

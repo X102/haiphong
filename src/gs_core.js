@@ -87,6 +87,80 @@ var GSC = (function () {
     return {ts: ts, cd: cd};
   }
   function namGiua(a, b) { return (a + b) / 2; }
-  return {TEN_GOP: TEN_GOP, phanVi: phanVi, gop: gop, thongKe: thongKe, dienTich: dienTich, sen: sen, mk: mk, chuan: chuan, xuTheDiem: xuTheDiem, nuoc: nuoc, namGiua: namGiua};
+
+  /* bản 3.21.2: xu thế khi chuỗi có mùa (tháng, quý): Mann–Kendall theo mùa (Hirsch, Slack, Smith 1982) và độ dốc Sen theo mùa
+     (trung vị độ dốc giữa các cặp cùng mùa), để chu kỳ mùa (thực vật, mặt nước theo mùa) không bị hiểu nhầm thành xu thế */
+  function mkMua(y, mua) {
+    var nhom = {}, i, j, S = 0, varS = 0, n = 0;
+    for (i = 0; i < y.length; i++) if (y[i] === y[i]) (nhom[mua[i]] = nhom[mua[i]] || []).push(y[i]);
+    Object.keys(nhom).forEach(function (k) { var v = nhom[k], m = v.length; if (m < 2) return; n += m;
+      for (i = 0; i < m - 1; i++) for (j = i + 1; j < m; j++) { var d = v[j] - v[i]; S += d > 0 ? 1 : d < 0 ? -1 : 0; }
+      var dem = {}, tie = 0; v.forEach(function (x) { dem[x] = (dem[x] || 0) + 1; }); Object.keys(dem).forEach(function (q) { var t = dem[q]; if (t > 1) tie += t * (t - 1) * (2 * t + 5); });
+      varS += (m * (m - 1) * (2 * m + 5) - tie) / 18; });
+    if (!(varS > 0)) return {S: S, Z: 0, p: NaN, n: n, varS: varS};
+    var Z = S > 0 ? (S - 1) / Math.sqrt(varS) : S < 0 ? (S + 1) / Math.sqrt(varS) : 0;
+    return {S: S, Z: Z, p: 2 * chuan(Math.abs(Z)), n: n, varS: varS};
+  }
+  function senMua(x, y, mua) {
+    var nhom = {}, s = [], i, j;
+    for (i = 0; i < x.length; i++) if (y[i] === y[i]) (nhom[mua[i]] = nhom[mua[i]] || []).push([x[i], y[i]]);
+    Object.keys(nhom).forEach(function (k) { var v = nhom[k]; for (i = 0; i < v.length; i++) for (j = i + 1; j < v.length; j++) if (v[j][0] !== v[i][0]) s.push((v[j][1] - v[i][1]) / (v[j][0] - v[i][0])); });
+    var xs = [], ys = []; for (i = 0; i < x.length; i++) if (y[i] === y[i]) { xs.push(x[i]); ys.push(y[i]); }
+    if (!s.length) return {b: NaN, a: NaN, n: xs.length};
+    s.sort(function (u, v) { return u - v; }); xs.sort(function (u, v) { return u - v; }); ys.sort(function (u, v) { return u - v; });
+    var b = phanVi(s, s.length, 0.5); return {b: b, a: phanVi(ys, ys.length, 0.5) - b * phanVi(xs, xs.length, 0.5), n: xs.length};
+  }
+  function xuTheDiemMua(x, cot, m, mua) {               // như xuTheDiem nhưng theo mùa (không hiệu chỉnh trùng hạng cho nhanh)
+    var K = cot.length, N = cot[0].length, b = new Float32Array(N).fill(NaN), p = new Float32Array(N).fill(NaN), nn = new Uint8Array(N);
+    var ds = {}; for (var k = 0; k < K; k++) (ds[mua[k]] = ds[mua[k]] || []).push(k);
+    var mk = Object.keys(ds).map(function (q) { return ds[q]; }).filter(function (a) { return a.length > 1; }), sl = [];
+    for (var i = 0; i < N; i++) {
+      if (m && !m[i]) continue; var S = 0, varS = 0, c = 0, tong = 0; sl.length = 0;
+      for (var g = 0; g < mk.length; g++) { var ks = mk[g], v = [], xx = [];
+        for (var t = 0; t < ks.length; t++) { var y = cot[ks[t]][i]; if (y === y) { v.push(y); xx.push(x[ks[t]]); } }
+        var n = v.length; tong += n; if (n < 2) continue;
+        for (var a = 0; a < n - 1; a++) for (var e = a + 1; e < n; e++) { var d = v[e] - v[a]; S += d > 0 ? 1 : d < 0 ? -1 : 0; if (xx[e] !== xx[a]) sl.push(d / (xx[e] - xx[a])); }
+        varS += n * (n - 1) * (2 * n + 5) / 18; c++; }
+      nn[i] = Math.min(255, tong); if (!sl.length || !(varS > 0)) continue;
+      sl.sort(function (u, w) { return u - w; }); b[i] = phanVi(sl, sl.length, 0.5);
+      var Z = S > 0 ? (S - 1) / Math.sqrt(varS) : S < 0 ? (S + 1) / Math.sqrt(varS) : 0; p[i] = 2 * chuan(Math.abs(Z));
+    }
+    return {b: b, p: p, n: nn};
+  }
+  /* giá trị bất thường trong chuỗi (mây sót, bóng mây, sóng, băng tuyết, ngập tạm thời, kỳ phủ một phần): so với trung vị hai kỳ
+     hợp lệ mỗi bên; ngưỡng max(k·σ, tối thiểu), σ = 1.4826·MAD của độ lệch; lặp đến khi ổn định để kỳ bất thường không kéo kỳ bên cạnh */
+  function ngoaiLai(y, k, toiThieu) {
+    var n = y.length, bo = new Uint8Array(n), lan, i;
+    for (lan = 0; lan < 4; lan++) {
+      var idx = []; for (i = 0; i < n; i++) if (y[i] === y[i] && !bo[i]) idx.push(i);
+      var all = []; for (i = 0; i < n; i++) if (y[i] === y[i]) all.push(i);
+      if (idx.length < 7) return bo;
+      var res = {}, rs = [];
+      all.forEach(function (q) { var j = idx.indexOf(q), ben = [];
+        if (j < 0) { var tr = idx.filter(function (z) { return z < q; }).slice(-2), sa = idx.filter(function (z) { return z > q; }).slice(0, 2); ben = tr.concat(sa); }
+        else ben = idx.slice(Math.max(0, j - 2), j).concat(idx.slice(j + 1, j + 3));
+        if (!ben.length) return; var v = ben.map(function (z) { return y[z]; }).sort(function (a, b) { return a - b; }); res[q] = y[q] - phanVi(v, v.length, 0.5); if (j >= 0) rs.push(res[q]); });
+      rs.sort(function (a, b) { return a - b; }); var md = phanVi(rs, rs.length, 0.5), ad = rs.map(function (r) { return Math.abs(r - md); }).sort(function (a, b) { return a - b; });
+      var sg = 1.4826 * phanVi(ad, ad.length, 0.5), ng = Math.max((k || 5) * sg, toiThieu || 0), moi = new Uint8Array(n), doi = false;
+      for (i = 0; i < n; i++) if (res[i] != null && Math.abs(res[i]) > ng) moi[i] = 1;
+      for (i = 0; i < n; i++) if (moi[i] !== bo[i]) doi = true;
+      bo = moi; if (!doi) break;
+    }
+    return bo;
+  }
+  /* các mảng liền nhau (4 hướng) của mặt nạ: diện tích (ha), tâm (cột, hàng) có trọng số, số điểm ảnh; xếp giảm dần theo diện tích */
+  function thanhPhan(mask, w, h, ra) {
+    var nhan = new Int32Array(w * h), out = [], st = new Int32Array(w * h);
+    for (var i0 = 0; i0 < w * h; i0++) {
+      if (!mask[i0] || nhan[i0]) continue; var top = 0, id = out.length + 1, a = 0, cx = 0, cy = 0, n = 0; st[top++] = i0; nhan[i0] = id;
+      while (top) { var i = st[--top], x = i % w, yy = (i / w) | 0, s = ra ? ra[yy] / 1e4 : 1; a += s; cx += s * (x + 0.5); cy += s * (yy + 0.5); n++;
+        var ke = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, yy > 0 ? i - w : -1, yy < h - 1 ? i + w : -1];
+        for (var q = 0; q < 4; q++) { var j = ke[q]; if (j >= 0 && mask[j] && !nhan[j]) { nhan[j] = id; st[top++] = j; } } }
+      out.push({ha: a, cx: cx / a, cy: cy / a, n: n});
+    }
+    return out.sort(function (p, q) { return q.ha - p.ha; });
+  }
+  function trungVi(a) { var v = []; for (var i = 0; i < a.length; i++) if (a[i] === a[i]) v.push(a[i]); v.sort(function (x, y) { return x - y; }); return phanVi(v, v.length, 0.5); }
+  return {TEN_GOP: TEN_GOP, phanVi: phanVi, gop: gop, thongKe: thongKe, dienTich: dienTich, sen: sen, mk: mk, chuan: chuan, xuTheDiem: xuTheDiem, nuoc: nuoc, namGiua: namGiua, mkMua: mkMua, senMua: senMua, xuTheDiemMua: xuTheDiemMua, ngoaiLai: ngoaiLai, thanhPhan: thanhPhan, trungVi: trungVi};
 })();
 if (typeof module !== "undefined") module.exports = GSC;

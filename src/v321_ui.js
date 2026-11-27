@@ -156,7 +156,7 @@ const GS_MAU = {ndvi: ["#7f3b08", "#d8b365", "#f6f3c0", "#8cc63f", "#1a7a33"], b
 const GS_GOP = [["tv", "trung vị"], ["tb", "trung bình"], ["min", "nhỏ nhất"], ["max", "lớn nhất"], ["p10", "phân vị 10"], ["p90", "phân vị 90"], ["std", "độ lệch chuẩn"], ["n", "số lần quan sát"]];
 const GS_TINH = [["jrc", "JRC Global Surface Water (1984–2020): tần suất, chuyển đổi mặt nước"], ["wc", "ESA WorldCover 10 m (2020, 2021)"], ["io", "Esri LULC 10 m hằng năm (2017–2023)"],
                  ["dem", "Copernicus DEM GLO-30: độ cao"], ["chay", "MODIS MCD64A1: vùng cháy theo năm"]];
-const GS_MAC = {vung: "nhin", nguon: "s2", A: 2018, B: 2025, buoc: "nam", t1: 1, t2: 12, may: 50, toiDa: 24, luoi: 250, gop: ["tv"], cach: "cs",
+const GS_MAC = {vung: "nhin", nguon: "s2", A: 2018, B: 2025, buoc: "nam", t1: 1, t2: 12, may: 50, toiDa: 24, luoi: 250, gop: ["tv"], cach: "cs", phu: 70,
                 cs: ["NDVI", "MNDWI", "NDBI", "NDTI"], them: [], tinh: ["jrc", "io"], op: 0.85};
 var GS = {o: Object.assign({}, GS_MAC, ls("laymau_hp_gs_v1") || {}), kq: null, tok: 0, chay: false, hien: null, tab: "nd", xem: null};
 function gsLuu() { ls("laymau_hp_gs_v1", GS.o); }
@@ -389,27 +389,109 @@ function gsNuocMask(K, k) {                             // mặt nạ nước c�
   for (let i = 0; i < N; i++) { if (K.vung && !K.vung[i]) continue; const x = v[i]; if (x !== x) continue; m[i] = (dau === "<" ? x < t : x > t) ? 1 : 0; }
   return m;
 }
+/* bản 3.21.2: chất lượng dữ liệu từng kỳ và cách so sánh
+   - độ phủ: phần diện tích vùng có ảnh quang đãng trong kỳ; kỳ phủ dưới ngưỡng (mặc định 70 %) không dùng cho chuỗi, xu thế, so sánh
+     (trước đây kỳ không có ảnh cho diện tích 0 ha, nên «0 ha → 1,63 km²» là sai);
+   - diện tích theo ngưỡng hiệu chỉnh theo độ phủ (phần có nước trong phần có dữ liệu × diện tích vùng);
+   - kỳ bất thường (mây sót, bóng mây, sóng, băng tuyết, ngập tạm thời) phát hiện bằng trung vị trượt, loại khỏi xu thế;
+   - chuỗi tháng, quý: Mann–Kendall và Sen theo mùa (so cùng tháng giữa các năm);
+   - so sánh đầu–cuối: năm đầu và năm cuối đủ dữ liệu, chỉ các tháng có ở cả hai năm (chuỗi có mùa), hoặc kỳ hợp lệ đầu và cuối (chuỗi năm);
+   - chuyển đổi nước–đất theo tần suất có nước trong nhóm đầu, nhóm cuối (≥ 50 % số lần quan sát), không theo một tháng lẻ;
+   - chỉ số đất, thực vật, xây dựng tính thêm trên phần đất ổn định (ít khi có nước), để biến động đường bờ không làm sai xu thế. */
+function gsMuaCua(K) { return K.o.buoc === "thang" ? K.ky.map(p => +String(p.k).slice(5, 7)) : K.o.buoc === "quy" ? K.ky.map(p => +String(p.k).slice(-1)) : null; }
+function gsNhomDauCuoi(K) {
+  const dung = K.ky.map((_, k) => k).filter(k => K.dung[k]); if (!dung.length) return {dau: null, cuoi: null};
+  const don = k => ({nhan: K.ky[k].nhan, ks: [k], nam: K.ky[k].y});
+  if (!K.mua || dung.length < 4) return {dau: don(dung[0]), cuoi: don(dung[dung.length - 1])};
+  const theoNam = {}; dung.forEach(k => { (theoNam[K.ky[k].y] = theoNam[K.ky[k].y] || []).push(k); });
+  const can = K.o.buoc === "thang" ? 3 : 2, ys = Object.keys(theoNam).map(Number).sort((a, b) => a - b).filter(y => theoNam[y].length >= can);
+  if (ys.length < 2) return {dau: don(dung[0]), cuoi: don(dung[dung.length - 1])};
+  let a = theoNam[ys[0]], b = theoNam[ys[ys.length - 1]];
+  const ma = new Set(a.map(k => K.mua[k])), mb = new Set(b.map(k => K.mua[k])), chung = [...ma].filter(s => mb.has(s));
+  if (chung.length >= can) { a = a.filter(k => chung.includes(K.mua[k])); b = b.filter(k => chung.includes(K.mua[k])); }
+  return {dau: {nhan: String(ys[0]), ks: a, nam: ys[0]}, cuoi: {nhan: String(ys[ys.length - 1]), ks: b, nam: ys[ys.length - 1]}, chung: chung.length >= can ? chung : null};
+}
+function gsLam(K, yTho, toiThieu) {                     // -> {c: chuỗi chỉ gồm kỳ dùng được, y: bỏ thêm kỳ bất thường, bo: [k]}
+  const c = yTho.map((v, k) => (K.dung[k] && v === v ? v : NaN)), y = c.slice(), bo = [];
+  if (K.mua || c.filter(v => v === v).length >= 12) { const f = GSC.ngoaiLai(c, 5, toiThieu || 0); for (let k = 0; k < c.length; k++) if (f[k]) { y[k] = NaN; bo.push(k); } }
+  return {c, y, bo};
+}
+function gsXuThe(K, y) { const xs = K.ky.map(p => p.x); return K.mua ? {sen: GSC.senMua(xs, y, K.mua), mk: GSC.mkMua(y, K.mua)} : {sen: GSC.sen(xs, y), mk: GSC.mk(y)}; }
+function gsTVks(y, ks) { return ks && ks.length ? GSC.trungVi(ks.map(k => y[k])) : NaN; }
+function gsTVdiem(A, ks, N, m) {                        // trung vị từng điểm ảnh qua các kỳ ks
+  const out = new Float32Array(N).fill(NaN), v = new Float64Array(ks.length);
+  for (let i = 0; i < N; i++) { if (m && !m[i]) continue; let n = 0; for (const k of ks) { const x = A[k][i]; if (x === x) v[n++] = x; } if (n) out[i] = GSC.gop(v, n, "tv"); }
+  return out;
+}
+function gsTheoNam(K, y) {                              // chuỗi có mùa -> [{y, tv, min, max, n}] theo năm
+  const ys = [...new Set(K.ky.map(p => p.y))].sort((a, b) => a - b);
+  return ys.map(yy => { const v = K.ky.map((p, k) => (p.y === yy ? y[k] : NaN)).filter(x => x === x); v.sort((a, b) => a - b);
+    return {y: yy, tv: v.length ? GSC.phanVi(v, v.length, 0.5) : NaN, min: v.length ? v[0] : NaN, max: v.length ? v[v.length - 1] : NaN, n: v.length}; });
+}
+function gsKhiHau(K, y) {                               // trung vị theo mùa (tháng, quý) qua các năm
+  if (!K.mua) return null; const ms = [...new Set(K.mua)].sort((a, b) => a - b);
+  return ms.map(s => ({s, tv: GSC.trungVi(K.ky.map((_, k) => (K.mua[k] === s ? y[k] : NaN))), n: K.ky.filter((_, k) => K.mua[k] === s && y[k] === y[k]).length}));
+}
+function gsNong(K, mask, n) {                           // các mảng thay đổi lớn nhất -> [{ha, lat, lon}]
+  const g = K.g, ra = CORE.rowArea(g), nho = Math.max(0.5, 0.005 * K.haVung);
+  return GSC.thanhPhan(mask, g.w, g.h, ra).filter(p => p.ha >= nho).slice(0, n || 3).map(p => { const ll = CORE.m2ll(g.x0 + p.cx * g.res, g.y1 - p.cy * g.res); return {ha: p.ha, lat: ll[1], lon: ll[0]}; });
+}
 function gsPhanTich(K) {
-  const g0 = gsGop0(K), ra = CORE.rowArea(K.g), w = K.g.w, xs = K.ky.map(p => p.x);
-  K.nuoc = null;
+  const g0 = gsGop0(K), ra = CORE.rowArea(K.g), w = K.g.w, N = K.N, xs = K.ky.map(p => p.x), nK = K.ky.length;
+  K.mua = gsMuaCua(K); K.g0 = g0;
+  let tong = 0; for (let i = 0; i < N; i++) if (!K.vung || K.vung[i]) tong += ra[(i / w) | 0]; K.haVung = tong / 1e4;
+  // 1. độ phủ dữ liệu từng kỳ
+  const mang = K.cs.map(c => K.anh[c.id][g0]);
+  K.phu = K.ky.map((_, k) => { let s = 0; for (let i = 0; i < N; i++) { if (K.vung && !K.vung[i]) continue; for (const A of mang) { const x = A[k][i]; if (x === x) { s += ra[(i / w) | 0]; break; } } } return s / tong; });
+  const phuMin = (K.o.phu != null ? +K.o.phu : 70) / 100; K.phuMin = phuMin;
+  K.dung = K.ky.map((_, k) => K.phu[k] >= phuMin && K.phu[k] > 0);
+  const nc = gsNhomDauCuoi(K); K.dau = nc.dau; K.cuoi = nc.cuoi; K.chungMua = nc.chung || null;
+  // 2. mặt nước
+  K.nuoc = null; K.datOD = null; K.datODha = 0;
   const nuocC = K.cs.find(q => q.nuoc);
-  if (nuocC) { const M = K.ky.map((_, k) => gsNuocMask(K, k)); K.nuoc = Object.assign(GSC.nuoc(M, K.vung), {M, cs: nuocC.id});
-    // chất lượng nước: chỉ giữ điểm ảnh là nước trong kỳ đó
-    K.cs.filter(c => c.trongNuoc).forEach(c => K.o.gop.forEach(gp => K.anh[c.id][gp].forEach((a, k) => { const m = M[k]; for (let i = 0; i < K.N; i++) if (m[i] !== 1) a[i] = NaN; })));
-    K.nuoc.ha = M.map(m => { let s = 0; for (let i = 0; i < K.N; i++) if (m[i] === 1) s += ra[(i / w) | 0]; return s / 1e4; });
-    const cd = K.nuoc.cd, h = [0, 0, 0, 0, 0]; for (let i = 0; i < K.N; i++) if (cd[i]) h[cd[i]] += ra[(i / w) | 0] / 1e4; K.nuoc.cdHa = h;
-    K.nuoc.sen = GSC.sen(xs, K.nuoc.ha); K.nuoc.mk = GSC.mk(K.nuoc.ha); }
+  if (nuocC) {
+    const M = K.ky.map((_, k) => gsNuocMask(K, k));
+    K.cs.filter(c => c.trongNuoc).forEach(c => K.o.gop.forEach(gp => K.anh[c.id][gp].forEach((a, k) => { const m = M[k]; for (let i = 0; i < N; i++) if (m[i] !== 1) a[i] = NaN; })));
+    const Md = M.filter((_, k) => K.dung[k]), ts = Md.length ? GSC.nuoc(Md, K.vung).ts : new Float32Array(N).fill(NaN);
+    const tanSuat = ks => { const f = new Float32Array(N).fill(NaN); if (!ks) return f; for (let i = 0; i < N; i++) { if (K.vung && !K.vung[i]) continue; let c = 0, n = 0; for (const k of ks) { const v = M[k][i]; if (v === 255) continue; c++; if (v) n++; } if (c) f[i] = n / c; } return f; };
+    const fd = tanSuat(K.dau && K.dau.ks), fc = tanSuat(K.cuoi && K.cuoi.ks), cd = new Uint8Array(N);
+    for (let i = 0; i < N; i++) { if (fd[i] !== fd[i] || fc[i] !== fc[i]) continue; const a = fd[i] >= 0.5, b = fc[i] >= 0.5; cd[i] = a && b ? 1 : a ? 2 : b ? 3 : 4; }
+    const haTho = M.map(m => { let s = 0; for (let i = 0; i < N; i++) if (m[i] === 1) s += ra[(i / w) | 0]; return s / 1e4; });
+    const haCo = M.map(m => { let s = 0; for (let i = 0; i < N; i++) if (m[i] !== 255 && (!K.vung || K.vung[i])) s += ra[(i / w) | 0]; return s / 1e4; });
+    const haC = haTho.map((v, k) => (haCo[k] > 0 ? v * K.haVung / haCo[k] : NaN)), md0 = GSC.trungVi(haC.filter((_, k) => K.dung[k]));
+    const L = gsLam(K, haC, Math.max(0.5, 0.03 * (md0 || 0))), xt = gsXuThe(K, L.y);
+    const h = [0, 0, 0, 0, 0]; for (let i = 0; i < N; i++) if (cd[i]) h[cd[i]] += ra[(i / w) | 0] / 1e4;
+    K.nuoc = {M, cs: nuocC.id, ts, cd, cdHa: h, haTho, haCo, haC: L.c, ha: L.y, bo: L.bo, sen: xt.sen, mk: xt.mk, tv: GSC.trungVi(L.y),
+      dauHa: gsTVks(L.y, K.dau && K.dau.ks), cuoiHa: gsTVks(L.y, K.cuoi && K.cuoi.ks), nam: K.mua ? gsTheoNam(K, L.y) : null, khiHau: gsKhiHau(K, L.y)};
+    const dod = new Uint8Array(N); let s = 0; for (let i = 0; i < N; i++) if ((!K.vung || K.vung[i]) && ts[i] === ts[i] && ts[i] <= 0.1) { dod[i] = 1; s += ra[(i / w) | 0]; }
+    K.datOD = dod; K.datODha = s / 1e4;
+    K.nong = {nuocDat: gsNong(K, Uint8Array.from(cd, v => (v === 2 ? 1 : 0))), datNuoc: gsNong(K, Uint8Array.from(cd, v => (v === 3 ? 1 : 0)))};
+  }
+  // 3. từng chỉ số
   K.tk = {};
+  const ksD = K.ky.map((_, k) => k).filter(k => K.dung[k]);
   K.cs.forEach(c => {
-    const A = K.anh[c.id][g0], st = A.map(a => GSC.thongKe(a, K.vung, ra, w)), y = st.map(s => s.tb);
-    const R = {st, sen: GSC.sen(xs, y), mk: GSC.mk(y)};
-    if (c.nguong) { R.ha = A.map(a => GSC.dienTich(a, K.vung, ra, w, c.nguong[0], c.nguong[1])); R.haSen = GSC.sen(xs, R.ha); R.haMk = GSC.mk(R.ha); }
-    if (A.length >= 3) { R.xu = GSC.xuTheDiem(xs, A, K.vung); const h = [0, 0, 0]; for (let i = 0; i < K.N; i++) { const b = R.xu.b[i], p = R.xu.p[i]; if (b !== b) continue;
+    const A = K.anh[c.id][g0], dat = !!(K.datOD && K.datODha >= 0.1 * K.haVung && K.datODha < 0.98 * K.haVung && !c.trongNuoc && c.nhom !== "nuoc" && c.nhom !== "clnuoc" && !c.nuoc && !c.an);
+    const mP = dat ? K.datOD : K.vung, st = A.map(a => GSC.thongKe(a, K.vung, ra, w)), stP = dat ? A.map(a => GSC.thongKe(a, mP, ra, w)) : st;
+    const L = gsLam(K, stP.map(s => s.tb), 0), xt = gsXuThe(K, L.y);
+    const R = {st, stP, dat, yC: L.c, y: L.y, bo: L.bo, sen: xt.sen, mk: xt.mk, dau: gsTVks(L.y, K.dau && K.dau.ks), cuoi: gsTVks(L.y, K.cuoi && K.cuoi.ks)};
+    if (K.mua) { R.nam = gsTheoNam(K, L.y); R.khiHau = gsKhiHau(K, L.y); }
+    if (c.nguong) {
+      const haTho = A.map(a => GSC.dienTich(a, K.vung, ra, w, c.nguong[0], c.nguong[1])), haC = haTho.map((v, k) => (st[k].ha > 0 ? v * K.haVung / st[k].ha : NaN));
+      const md0 = GSC.trungVi(haC.filter((_, k) => K.dung[k])), L2 = gsLam(K, haC, Math.max(0.5, 0.03 * (md0 || 0))), x2 = gsXuThe(K, L2.y);
+      Object.assign(R, {haTho, haC: L2.c, ha: L2.y, haBo: L2.bo, haSen: x2.sen, haMk: x2.mk, haDau: gsTVks(L2.y, K.dau && K.dau.ks), haCuoi: gsTVks(L2.y, K.cuoi && K.cuoi.ks), haNam: K.mua ? gsTheoNam(K, L2.y) : null});
+    }
+    const ksX = ksD.filter(k => !L.bo.includes(k));
+    if (ksX.length >= 3) { const cot = ksX.map(k => A[k]), xx = ksX.map(k => xs[k]);
+      R.xu = K.mua ? GSC.xuTheDiemMua(xx, cot, K.vung, ksX.map(k => K.mua[k])) : GSC.xuTheDiem(xx, cot, K.vung);
+      const h = [0, 0, 0]; for (let i = 0; i < N; i++) { if (mP && !mP[i]) continue; const b = R.xu.b[i], p = R.xu.p[i]; if (b !== b) continue;
         const a = ra[(i / w) | 0] / 1e4; if (p < 0.05) h[b > 0 ? 2 : 1] += a; else h[0] += a; } R.xuHa = h; }
-    if (A.length >= 2) { const a0 = A[0], a1 = A[A.length - 1]; R.hieu = new Float32Array(K.N).fill(NaN); for (let i = 0; i < K.N; i++) if (a0[i] === a0[i] && a1[i] === a1[i]) R.hieu[i] = a1[i] - a0[i]; }
-    const all = []; A.forEach(a => { for (let i = 0; i < a.length; i += Math.max(1, Math.floor(a.length / 4000))) if (a[i] === a[i]) all.push(a[i]); });
+    if (K.dau && K.cuoi && K.dau.ks[0] !== K.cuoi.ks[0]) { const a0 = gsTVdiem(A, K.dau.ks, N, K.vung), a1 = gsTVdiem(A, K.cuoi.ks, N, K.vung);
+      R.hieu = new Float32Array(N).fill(NaN); for (let i = 0; i < N; i++) if (a0[i] === a0[i] && a1[i] === a1[i]) R.hieu[i] = a1[i] - a0[i]; }
+    const all = []; ksD.forEach(k => { const a = A[k]; for (let i = 0; i < a.length; i += Math.max(1, Math.floor(a.length / 4000))) if (a[i] === a[i]) all.push(a[i]); });
     all.sort((p, q) => p - q); R.kh = c.lo != null && c.hi != null ? [c.lo, c.hi] : all.length ? [GSC.phanVi(all, all.length, 0.02), GSC.phanVi(all, all.length, 0.98)] : [0, 1];
     if (!(R.kh[1] > R.kh[0])) R.kh = [R.kh[0] - 1e-3, R.kh[0] + 1e-3];
+    R.bien = all.length ? GSC.phanVi(all, all.length, 0.9) - GSC.phanVi(all, all.length, 0.1) : NaN;
     K.tk[c.id] = R;
   });
   if (K.tinh) { const T_ = K.tinh, dem = (v, f) => { const h = {}; for (let i = 0; i < K.N; i++) { if (K.vung && !K.vung[i]) continue; const x = v[i]; if (x !== x) continue; const k = f ? f(x) : x; h[k] = (h[k] || 0) + ra[(i / w) | 0] / 1e4; } return h; };
@@ -518,37 +600,39 @@ function gsDem(K, md) {                                 // đếm diện tích t
 
 /* ---------------- nhận định ---------------- */
 function gsKyTen(K) { return K.o.buoc === "nam" ? (K.o.t1 === 1 && K.o.t2 === 12 ? T("năm") : T("năm (tháng {a}–{b})", {a: K.o.t1, b: K.o.t2})) : K.o.buoc === "quy" ? T("quý") : T("tháng"); }
-function gsXuChu(sen, mk, don, so) {                    // "xu thế −0.004/năm, p = 0.03: giảm có ý nghĩa"
+function gsPchu(p) { return p === p ? (p < 0.001 ? "< 0.001" : p.toFixed(3)) : "–"; }
+function gsXuChu(sen, mk, don, so) {                    // "xu thế −0.004/năm, p = 0.03: giảm có ý nghĩa" (chữ thường, chưa thoát HTML)
   if (!(sen && sen.b === sen.b)) return T("không đủ kỳ để tính xu thế");
   const p = mk && mk.p === mk.p ? mk.p : NaN, ket = p < 0.05 ? (sen.b > 0 ? T("tăng có ý nghĩa") : sen.b < 0 ? T("giảm có ý nghĩa") : T("không rõ xu thế")) : p < 0.1 ? (sen.b > 0 ? T("có dấu hiệu tăng") : T("có dấu hiệu giảm")) : T("không rõ xu thế");
-  return T("xu thế Sen {b}{d}/năm, Mann–Kendall p = {p}: {k}", {b: (sen.b > 0 ? "+" : "") + gsSo(sen.b, so), d: don ? " " + don : "", p: p === p ? (p < 0.001 ? "< 0.001" : p.toFixed(3)) : "–", k: ket});
+  return T("xu thế Sen {b}{d}/năm, Mann–Kendall p = {p}: {k}", {b: (sen.b > 0 ? "+" : "") + gsSo(sen.b, so), d: don ? " " + don : "", p: gsPchu(p), k: ket});
 }
-function gsNhanDinh(K) {                                // -> [{h, html}] các đoạn nhận định
-  const ky = K.ky, a = ky[0], b = ky[ky.length - 1], g0 = gsGop0(K), gn = T((GS_GOP.find(q => q[0] === g0) || [g0, g0])[1]), out = [];
-  const nC = K.st.reduce((s, q) => s + q.dung, 0), nT = K.st.reduce((s, q) => s + q.tim, 0);
-  out.push({h: T("Tổng quan"), html: `<p>${T("Phạm vi {v} ({ha}); nguồn {ng}; {n} kỳ ({kt}) từ {a} đến {b}; ảnh tổng hợp {g} trên lưới {r} m; {c} ngày chụp dùng được (trong {t} cảnh tìm thấy).",
-    {v: esc(K.ten || ""), ha: vnDT(K.nV * K.res * K.res / 1e4), ng: esc(T(GS_NG[K.ng].ten)), n: ky.length, kt: gsKyTen(K), a: esc(a.nhan), b: esc(b.nhan), g: gn, r: K.res.toFixed(0), c: nC, t: nT})}</p>` +
-    (K.st.some(q => !q.dung) ? `<p class="mu sm">${T("Kỳ không có ảnh quang đãng: {k}.", {k: K.ky.filter((_, k) => !K.st[k].dung).map(p => p.nhan).join(", ")})}</p>` : "")});
-  // mặt nước
-  if (K.nuoc && K.nuoc.ha.some(v => v > 0)) { const h = K.nuoc.ha, d0 = h[0], d1 = h[h.length - 1], cd = K.nuoc.cdHa, c = K.cs.find(q => q.id === K.nuoc.cs);
-    out.push({h: T("Mặt nước và đường bờ"), html: `<p>${T("Diện tích mặt nước ({c}): {a} ({ka}) → {b} ({kb}), thay đổi {d} ({p} %); {x}.",
-      {c: esc(T(c.nguong[2])), a: vnDT(d0), ka: esc(a.nhan), b: vnDT(d1), kb: esc(b.nhan), d: (d1 - d0 >= 0 ? "+" : "−") + vnDT(Math.abs(d1 - d0)), p: d0 > 0 ? ((d1 - d0) / d0 * 100).toFixed(1) : "–",
-       x: gsXuChu({b: K.nuoc.sen.b / 100}, K.nuoc.mk, "km²")})}</p>` +
-      `<p>${T("Kỳ đầu → kỳ cuối: {wl} chuyển từ nước sang đất (biển lùi, bãi bồi, đất mới nổi), {lw} chuyển từ đất sang nước (ngập mới); nước giữ nguyên {ww}.",
-        {wl: vnDT(cd[2]), lw: vnDT(cd[3]), ww: vnDT(cd[1])})}</p>`}); }
-  // từng chỉ số
+function gsDSky(K, ks, n) { const t = ks.map(k => K.ky[k].nhan); return t.length > (n || 12) ? t.slice(0, n || 12).join(", ") + ` … (${t.length})` : t.join(", "); }
+function gsNhanDinh(K) {                                // phần kỹ thuật: số liệu từng chỉ số (mọi chữ đã thoát HTML)
+  const ky = K.ky, g0 = gsGop0(K), gn = T((GS_GOP.find(q => q[0] === g0) || [g0, g0])[1]), out = [], P = s => `<p>${esc(s)}</p>`;
+  const nC = K.st.reduce((s, q) => s + q.dung, 0), nT = K.st.reduce((s, q) => s + q.tim, 0), loai = ky.map((_, k) => k).filter(k => !K.dung[k]);
+  const dau = K.dau ? K.dau.nhan : "–", cuoi = K.cuoi ? K.cuoi.nhan : "–";
+  out.push({h: T("Tổng quan"), html: P(T("Phạm vi {v} ({ha}); nguồn {ng}; {n} kỳ ({kt}) từ {a} đến {b}; ảnh tổng hợp {g} trên lưới {r} m; {c} ngày chụp dùng được (trong {t} cảnh tìm thấy).",
+    {v: K.ten || "", ha: vnDT(K.haVung), ng: T(GS_NG[K.ng].ten), n: ky.length, kt: gsKyTen(K), a: ky[0].nhan, b: ky[ky.length - 1].nhan, g: gn, r: K.res.toFixed(0), c: nC, t: nT})) +
+    (loai.length ? `<p class="mu sm">${esc(T("Kỳ không dùng (ảnh quang đãng phủ dưới {p} % vùng): {k}.", {p: Math.round(K.phuMin * 100), k: gsDSky(K, loai, 16)}))}</p>` : "") +
+    `<p class="mu sm">${esc(T("So sánh đầu – cuối: {a} với {b}{m}.", {a: dau, b: cuoi, m: K.chungMua ? " (" + T("cùng các tháng") + " " + K.chungMua.join(", ") + ")" : ""}))}</p>`});
+  if (K.nuoc && K.nuoc.tv > 0) { const n = K.nuoc, c = K.cs.find(q => q.id === n.cs);
+    out.push({h: T("Mặt nước và đường bờ"), html: P(T("Diện tích mặt nước ({c}): {a} ({ka}) → {b} ({kb}), thay đổi {d} ({p} %); {x}.",
+      {c: T(c.nguong[2]), a: vnDT(n.dauHa), ka: dau, b: vnDT(n.cuoiHa), kb: cuoi, d: (n.cuoiHa - n.dauHa >= 0 ? "+" : "−") + vnDT(Math.abs(n.cuoiHa - n.dauHa)), p: n.dauHa > 0 ? ((n.cuoiHa - n.dauHa) / n.dauHa * 100).toFixed(1) : "–",
+       x: gsXuChu({b: n.sen.b / 100}, n.mk, "km²")})) +
+      P(T("{a} → {b}: {wl} chuyển từ nước sang đất (biển lùi, bãi bồi, đất mới nổi), {lw} chuyển từ đất sang nước (ngập mới); nước giữ nguyên {ww}.", {a: dau, b: cuoi, wl: vnDT(n.cdHa[2]), lw: vnDT(n.cdHa[3]), ww: vnDT(n.cdHa[1])})) +
+      (n.bo.length ? `<p class="mu sm">${esc(T("Kỳ bất thường đã loại khỏi diện tích nước: {k}.", {k: gsDSky(K, n.bo)}))}</p>` : "")}); }
   const xep = [];
-  K.cs.filter(c => !c.an).forEach(c => { const R = K.tk[c.id], s0 = R.st[0], s1 = R.st[R.st.length - 1]; if (!s0) return;
-    let h = `<p><b>${esc(gsTen(c))}</b>: ${T("trung bình vùng {a} ({ka}) → {b} ({kb}); {x}.", {a: gsSo(s0.tb), ka: esc(a.nhan), b: gsSo(s1.tb), kb: esc(b.nhan), x: gsXuChu(R.sen, R.mk, c.don)})}`;
-    if (R.ha) h += " " + T("Diện tích {t}: {a} → {b}; {x}.", {t: esc(T(c.nguong[2])), a: vnDT(R.ha[0]), b: vnDT(R.ha[R.ha.length - 1]), x: gsXuChu({b: R.haSen.b / 100}, R.haMk, "km²")});
-    if (R.xuHa) { const tg = R.xuHa[0] + R.xuHa[1] + R.xuHa[2]; h += " " + T("Theo từng điểm ảnh: {g} % diện tích giảm có ý nghĩa, {t} % tăng có ý nghĩa (Mann–Kendall p < 0.05).", {g: (100 * R.xuHa[1] / Math.max(tg, 1e-9)).toFixed(1), t: (100 * R.xuHa[2] / Math.max(tg, 1e-9)).toFixed(1)}); }
-    if (c.trongNuoc) h += ` <span class="mu">${T("(chỉ tính trên điểm ảnh là nước của từng kỳ)")}</span>`;
-    out.push({h: "", html: h + "</p>", nhom: c.nhom}); if (R.mk && R.mk.Z === R.mk.Z) xep.push([Math.abs(R.mk.Z), c, R]); });
+  K.cs.filter(c => !c.an).forEach(c => { const R = K.tk[c.id];
+    let h = `<b>${esc(gsTen(c))}</b>: ` + esc(T("trung vị vùng {a} ({ka}) → {b} ({kb}); {x}.", {a: gsSo(R.dau), ka: dau, b: gsSo(R.cuoi), kb: cuoi, x: gsXuChu(R.sen, R.mk, c.don)}));
+    if (R.ha) h += " " + esc(T("Diện tích {t}: {a} → {b}; {x}.", {t: T(c.nguong[2]), a: vnDT(R.haDau), b: vnDT(R.haCuoi), x: gsXuChu({b: R.haSen.b / 100}, R.haMk, "km²")}));
+    if (R.xuHa) { const tg = R.xuHa[0] + R.xuHa[1] + R.xuHa[2]; h += " " + esc(T("Theo từng điểm ảnh: {g} % diện tích giảm có ý nghĩa, {t} % tăng có ý nghĩa (Mann–Kendall p < 0.05).", {g: (100 * R.xuHa[1] / Math.max(tg, 1e-9)).toFixed(1), t: (100 * R.xuHa[2] / Math.max(tg, 1e-9)).toFixed(1)})); }
+    if (R.dat) h += ` <span class="mu">${esc(T("(tính trên phần đất ổn định, không gồm dải bờ thay đổi)"))}</span>`;
+    if (c.trongNuoc) h += ` <span class="mu">${esc(T("(chỉ tính trên điểm ảnh là nước của từng kỳ)"))}</span>`;
+    out.push({h: "", html: `<p>${h}</p>`, nhom: c.nhom}); if (R.mk && R.mk.Z === R.mk.Z) xep.push([Math.abs(R.mk.Z), c, R]); });
   xep.sort((p, q) => q[0] - p[0]);
   const ro = xep.filter(q => q[2].mk.p < 0.05);
-  if (ro.length) out.splice(1, 0, {h: T("Biến động nổi bật"), html: `<p>${T("Các chỉ số có xu thế rõ nhất (Mann–Kendall, theo trung bình vùng):")}</p><ul>` +
-    ro.slice(0, 8).map(([, c, R]) => `<li>${esc(gsTen(c))}: ${R.sen.b > 0 ? T("tăng") : T("giảm")} ${gsSo(Math.abs(R.sen.b))}${c.don ? " " + esc(c.don) : ""}/${T("năm")} (p ${R.mk.p < 0.001 ? "< 0.001" : "= " + R.mk.p.toFixed(3)})</li>`).join("") + "</ul>"});
-  // tham chiếu
+  if (ro.length) out.splice(1, 0, {h: T("Biến động nổi bật"), html: `<p>${esc(T("Các chỉ số có xu thế rõ nhất (Mann–Kendall, theo trung vị vùng):"))}</p><ul>` +
+    ro.slice(0, 8).map(([, c, R]) => `<li>${esc(gsTen(c))}: ${esc(R.sen.b > 0 ? T("tăng") : T("giảm"))} ${gsSo(Math.abs(R.sen.b))}${c.don ? " " + esc(c.don) : ""}/${esc(T("năm"))} (p ${esc(R.mk.p < 0.001 ? "< 0.001" : "= " + R.mk.p.toFixed(3))})</li>`).join("") + "</ul>"});
   if (K.tinhTk) { const t = K.tinhTk, ds = [];
     if (t.jrcTr) { const s = t.jrcTr, mk = k => s[k] || 0; ds.push(T("JRC 1984–2020: nước thường xuyên {a}, mất nước thường xuyên {b}, nước thường xuyên mới {c}, nước theo mùa {d}; nước có mặt trên 50 % thời gian: {e}.",
       {a: vnDT(mk(1)), b: vnDT(mk(3)), c: vnDT(mk(2)), d: vnDT(mk(4)), e: vnDT(t.jrcThuong)})); }
@@ -559,39 +643,174 @@ function gsNhanDinh(K) {                                // -> [{h, html}] các �
     if (t.chay) { const ys = Object.keys(t.chay), v = ys.map(y => t.chay[y]), tg = v.reduce((s, x) => s + x, 0); if (ys.length) { const mx = ys[v.indexOf(Math.max(...v))];
       ds.push(T("Vùng cháy MODIS {a}–{b}: cộng {t}; nhiều nhất năm {y} ({m}).", {a: ys[0], b: ys[ys.length - 1], t: vnDT(tg), y: mx, m: vnDT(Math.max(...v))})); } }
     if (K.tinhLoi) ds.push(T("Một số lớp tham chiếu không đọc được: {e}", {e: K.tinhLoi}));
-    if (ds.length) out.push({h: T("Đối chiếu với các bộ dữ liệu toàn cầu"), html: ds.map(x => `<p>${esc(x)}</p>`).join("")}); }
-  out.push({h: "", html: `<p class="mu sm">${T("Xu thế: độ dốc Theil–Sen theo năm của giá trị trung bình vùng; ý nghĩa: kiểm định Mann–Kendall hai phía (p < 0.05 có ý nghĩa, p < 0.1 có dấu hiệu). Diện tích tính trên điểm ảnh có dữ liệu trong phạm vi; kỳ thiếu ảnh quang đãng có ít điểm ảnh hơn nên diện tích thấp hơn thực tế.")}</p>`});
+    if (ds.length) out.push({h: T("Đối chiếu với các bộ dữ liệu toàn cầu"), html: ds.map(P).join("")}); }
+  out.push({h: "", html: `<p class="mu sm">${esc(K.mua ? T("Xu thế: độ dốc Sen và kiểm định Mann–Kendall theo mùa (so cùng tháng/quý giữa các năm, nên chu kỳ mùa không bị tính là xu thế), trên trung vị vùng của các kỳ dùng được, đã bỏ kỳ bất thường. Diện tích hiệu chỉnh theo độ phủ dữ liệu của từng kỳ.")
+    : T("Xu thế: độ dốc Theil–Sen theo năm của trung vị vùng; ý nghĩa: kiểm định Mann–Kendall hai phía (p < 0.05 có ý nghĩa, p < 0.1 có dấu hiệu), chỉ trên các kỳ dùng được. Diện tích hiệu chỉnh theo độ phủ dữ liệu của từng kỳ."))}</p>`});
   return out;
 }
 
+/* ---------------- diễn giải cho người đọc: kết luận, độ tin cậy, khuyến nghị, cách đọc ---------------- */
+const GS_Y = {                                          // [đo gì, khi tăng nghĩa là, khi giảm nghĩa là]
+  NDVI: ["độ xanh, mật độ thực vật", "thực vật xanh tốt hơn hoặc mở rộng", "thực vật suy giảm hoặc bị mất"], EVI: ["độ xanh của thực vật (ít bão hoà ở chỗ cây dày)", "thực vật xanh tốt hơn", "thực vật suy giảm"],
+  SAVI: ["độ xanh, đã giảm ảnh hưởng của đất nền", "thực vật xanh tốt hơn", "thực vật suy giảm"], NDRE: ["sức khoẻ của lá (diệp lục)", "thực vật khoẻ hơn", "thực vật kém khoẻ hơn"],
+  NDMI: ["độ ẩm trong lá, thân cây", "ẩm hơn", "khô hơn (khô hạn, thực vật héo)"], MOD_NDVI: ["độ xanh (MODIS)", "thực vật xanh tốt hơn", "thực vật suy giảm"], MOD_EVI: ["độ xanh (MODIS)", "thực vật xanh tốt hơn", "thực vật suy giảm"],
+  MNDWI: ["mặt nước (dương là nước)", "nhiều nước hơn", "ít nước hơn"], NDWI: ["mặt nước (dương là nước)", "nhiều nước hơn", "ít nước hơn"], AWEISH: ["mặt nước, tách bóng tối", "nhiều nước hơn", "ít nước hơn"], WRI: ["tỉ lệ nước", "nhiều nước hơn", "ít nước hơn"],
+  NDTI: ["độ đục của nước (phù sa, bùn)", "nước đục hơn", "nước trong hơn"], TURB: ["độ đục của nước (ước tính, FNU)", "nước đục hơn", "nước trong hơn"],
+  NDCI: ["diệp lục trong nước (tảo)", "nhiều tảo hơn (dấu hiệu phú dưỡng)", "ít tảo hơn"], CHL2B: ["diệp lục trong nước (tảo)", "nhiều tảo hơn", "ít tảo hơn"], CDOM: ["chất hữu cơ hoà tan trong nước", "nhiều chất hữu cơ hơn", "ít chất hữu cơ hơn"],
+  BSI: ["đất trống", "đất trống mở rộng", "đất trống thu hẹp"], SI: ["độ mặn bề mặt (tham khảo)", "bề mặt sáng, mặn hơn", "bớt mặn"], NDSIM: ["độ mặn bề mặt (tham khảo)", "mặn hơn", "bớt mặn"],
+  NDBI: ["xây dựng, đất trống", "nhiều bề mặt xây dựng, đất trống hơn", "ít bề mặt xây dựng, đất trống hơn"], UI: ["đô thị", "đô thị mở rộng", "đô thị thu hẹp"], IBI: ["xây dựng", "xây dựng tăng", "xây dựng giảm"],
+  NBR: ["dấu vết cháy, độ phủ thực vật", "thực vật phục hồi", "có thể do cháy hoặc mất thực vật"], NBR2: ["độ ẩm sau cháy", "phục hồi sau cháy", "khô hoặc cháy"],
+  LST: ["nhiệt độ bề mặt", "nóng lên", "mát đi"], LSTD: ["nhiệt độ bề mặt ban ngày", "nóng lên", "mát đi"], LSTN: ["nhiệt độ bề mặt ban đêm", "nóng lên", "mát đi"],
+  VVDB: ["tán xạ radar (độ nhám, độ ẩm, công trình)", "bề mặt nhám, ẩm hơn hoặc nhiều công trình hơn", "bề mặt nhẵn hơn (nước, đất trống)"], VHDB: ["tán xạ radar khối (thực vật)", "thực vật dày hơn", "thực vật thưa hơn"],
+  RVI: ["thực vật theo radar", "thực vật dày hơn", "thực vật thưa hơn"], VHVV: ["cấu trúc thực vật theo radar", "thực vật dày hơn", "thực vật thưa hơn"]};
+const GS_NHOM_TEN = {tv: "Thực vật", nuoc: "Nước", clnuoc: "Chất lượng nước", dat: "Đất, độ mặn", dt: "Xây dựng, đất trống", chay: "Cháy", nhiet: "Nhiệt độ bề mặt", radar: "Radar", khac: "Chỉ số khác"};
+function gsY(c) { const y = GS_Y[c.id]; return y ? y.map(x => T(x)) : [T("chỉ số {c}", {c: gsTen(c)}), T("tăng"), T("giảm")]; }
+function gsMucDo(K, R) {                                // -> {muc: ro | dau_hieu | on_dinh | thieu, huong, tl (thay đổi so với biên độ thường gặp)}
+  const p = R.mk && R.mk.p, b = R.sen && R.sen.b; if (!(p === p) || !(b === b)) return {muc: "thieu", huong: 0, tl: 0};
+  const span = K.ky.length > 1 ? Math.max(1, (K.cuoi && K.dau ? K.cuoi.nam - K.dau.nam : 0) || K.ky[K.ky.length - 1].x - K.ky[0].x) : 1, tl = Math.abs(b * span) / Math.max(1e-9, R.bien || (R.kh[1] - R.kh[0]));
+  const muc = p < 0.05 && tl >= 0.05 ? "ro" : p < 0.1 && tl >= 0.02 ? "dau_hieu" : "on_dinh"; return {muc, huong: b > 0 ? 1 : b < 0 ? -1 : 0, tl};   // có ý nghĩa thống kê nhưng thay đổi rất nhỏ (< 2 % biên độ) coi là ổn định
+}
+function gsTinCayDL(K) {                                // độ tin cậy dữ liệu: cao | vua | thap
+  const nD = K.dung.filter(Boolean).length, tl = nD / Math.max(1, K.ky.length);
+  return {nD, tl, muc: nD < 5 ? "thap" : tl >= 0.8 ? "cao" : tl >= 0.5 ? "vua" : "thap"};
+}
+const GS_TC = {cao: "cao", vua: "vừa", thap: "thấp"};
+function gsThe(muc, tieu, noi, tc) { return `<div class="gs-kl tc-${tc || "vua"}"><div class="gs-kl-t">${esc(tieu)}${tc ? ` <span class="gs-tc tc-${tc}">${esc(T("độ tin cậy"))}: ${esc(T(GS_TC[tc]))}</span>` : ""}</div>${noi}</div>`; }
+function gsLL(p) { return `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`; }
+function gsThangTen(K, ss) { return ss.map(s => (K.o.buoc === "quy" ? "Q" + s : T("tháng {m}", {m: s}))).join(", "); }
+function gsThuong(s) { return s ? s.charAt(0).toLocaleLowerCase() + s.slice(1) : s; }
+function gsMuaChung(K) {                               // "cùng 11 tháng, trừ tháng 2" hoặc "cùng các tháng 5, 6, 7"
+  const ds = [...new Set(K.mua)].sort((a, b) => a - b), c = K.chungMua || [], thieu = ds.filter(s => !c.includes(s));
+  return thieu.length && thieu.length < c.length ? T("cùng {n} {k}, trừ {t}", {n: c.length, k: K.o.buoc === "quy" ? T("quý") : T("tháng"), t: gsThangTen(K, thieu)}) : T("cùng các") + " " + gsThangTen(K, c);
+}
+function gsDienGiai(K) {                                // -> {tom: [chữ], ketLuan: [html], tinCay: html, khuyen: [chữ], cachDoc: html}
+  const DL = gsTinCayDL(K), loai = K.ky.map((_, k) => k).filter(k => !K.dung[k]), dau = K.dau, cuoi = K.cuoi, kl = [], kn = [], tom = [], onDinh = [];
+  const ten = K.o.buoc === "thang" ? T("tháng") : K.o.buoc === "quy" ? T("quý") : T("năm"), g0 = gsGop0(K);
+  // độ tin cậy dữ liệu
+  let tc = `<p>${esc(T("Dùng được {a}/{n} {k}: mỗi {k} cần ảnh quang đãng phủ ít nhất {p} % vùng.", {a: DL.nD, n: K.ky.length, k: ten, p: Math.round(K.phuMin * 100)}))}` +
+    (loai.length ? " " + esc(T("Bị loại vì thiếu ảnh hoặc mây: {k}.", {k: gsDSky(K, loai, 10)})) : "") + "</p>";
+  const boN = K.nuoc ? K.nuoc.bo : []; if (boN.length) tc += `<p>${esc(T("Kỳ có số liệu bất thường, đã loại khỏi xu thế (thường do mây sót, bóng mây, sóng, băng tuyết hoặc ngập tạm thời): {k}.", {k: gsDSky(K, boN, 10)}))}</p>`;
+  if (K.mua) tc += `<p>${esc(T("Số liệu theo {k} có chu kỳ mùa: xu thế được tính bằng cách so cùng {k} giữa các năm, nên mùa mưa, mùa khô hay mùa sinh trưởng không bị hiểu nhầm thành xu thế.", {k: ten}))}</p>`;
+  if (g0 === "tb") tc += `<p>${esc(T("Ảnh tổng hợp đang dùng phép trung bình: dễ lẫn mây sót và bóng mây. Nên chọn trung vị cho lần chạy sau."))}</p>`;
+  if (dau && cuoi) tc += `<p>${esc(T("So sánh đầu – cuối dùng {a} và {b}{m}, không dùng một tháng lẻ.", {a: dau.nhan, b: cuoi.nhan, m: K.chungMua ? " (" + gsMuaChung(K) + ")" : ""}))}</p>`;
+  const tinCay = gsThe("", T("Độ tin cậy của dữ liệu"), tc, DL.muc);
+  if (DL.nD < 3) return {ketLuan: [gsThe("", T("Chưa đủ dữ liệu để kết luận"), `<p>${esc(T("Quá ít kỳ có ảnh quang đãng. Hãy mở rộng khoảng thời gian, chọn kỳ năm hoặc quý, tăng ngưỡng mây cảnh, hoặc dùng Sentinel-1 radar (không bị mây)."))}</p>`, "thap")], tinCay, khuyen: [], cachDoc: gsCachDoc(K)};
+  // mặt nước
+  const N_ = K.nuoc; let nuocDoi = 0;
+  if (N_ && N_.tv > 0) {
+    const d = N_.cuoiHa - N_.dauHa, pt = N_.dauHa > 0 ? d / N_.dauHa * 100 : 0, p = N_.mk.p, sen = N_.sen.b, tyLe = N_.tv / K.haVung * 100;
+    const muc = p < 0.05 && Math.abs(pt) >= 5 ? "ro" : (p < 0.1 && Math.abs(pt) >= 3) || Math.abs(pt) >= 10 ? "dau_hieu" : "on_dinh";
+    nuocDoi = muc === "on_dinh" ? 0 : d < 0 ? -1 : 1;
+    let tieu = muc === "on_dinh" ? T("Mặt nước ổn định") : d < 0 ? (muc === "ro" ? T("Mặt nước thu hẹp rõ rệt") : T("Mặt nước có dấu hiệu thu hẹp")) : (muc === "ro" ? T("Mặt nước mở rộng rõ rệt") : T("Mặt nước có dấu hiệu mở rộng"));
+    let h = `<p>${esc(T("Mặt nước chiếm khoảng {a} ({t} % vùng). Từ {ka} đến {kb}: {x} → {y}, {d} ({p} %), trung bình {s}/năm.", {a: vnDT(N_.tv), t: tyLe.toFixed(0), ka: dau.nhan, kb: cuoi.nhan,
+      x: vnDT(N_.dauHa), y: vnDT(N_.cuoiHa), d: (d >= 0 ? "+" : "−") + vnDT(Math.abs(d)), p: (pt >= 0 ? "+" : "−") + Math.abs(pt).toFixed(0), s: (sen >= 0 ? "+" : "−") + vnDT(Math.abs(sen))}))}</p>`;
+    tom.push(muc === "on_dinh" ? T("mặt nước ổn định") : T("mặt nước {k} {p} % ({a} → {b})", {k: d < 0 ? T("thu hẹp") : T("mở rộng"), p: Math.abs(pt).toFixed(0), a: vnDT(N_.dauHa), b: vnDT(N_.cuoiHa)}));
+    if (N_.cdHa[2] + N_.cdHa[3] > 0) h += `<p>${esc(T("Giữa {ka} và {kb}: {wl} từ nước thành đất, {lw} từ đất thành nước.", {ka: dau.nhan, kb: cuoi.nhan, wl: vnDT(N_.cdHa[2]), lw: vnDT(N_.cdHa[3])}))} ` +
+      esc(N_.cdHa[2] > 2 * N_.cdHa[3] ? T("Nghĩa là đường bờ lùi về phía mặt nước, xuất hiện đất mới (bãi bồi, cát, bùn). Nguyên nhân thường gặp: mực nước hạ, bồi tụ, lấn biển hoặc san lấp.")
+        : N_.cdHa[3] > 2 * N_.cdHa[2] ? T("Nghĩa là nước lấn vào đất: ngập mới, xói lở bờ, đào ao hồ hoặc mực nước dâng.") : T("Nước và đất đổi chỗ cho nhau ở cả hai phía: dao động bờ, bãi triều hoặc ao nuôi.")) + "</p>";
+    if (N_.nam && N_.nam.length > 2) h += `<p class="mu">${esc(T("Theo năm (trung vị các {k} dùng được)", {k: ten}))}: ${N_.nam.filter(q => q.n).map(q => `${q.y}: ${vnDT(q.tv)}`).map(esc).join(" · ")}</p>`;
+    const t = K.tinhTk && K.tinhTk.jrcTr ? K.tinhTk.jrcTr[1] || 0 : null;
+    if (t != null && t > 0) { const lech = (N_.dauHa - t) / t * 100;
+      h += `<p class="mu">${esc(Math.abs(lech) <= 15 ? T("Đối chiếu: JRC (1984–2020) ghi nhận nước thường xuyên {a}, gần mức đầu kỳ ({b}), nên số liệu đáng tin; thay đổi diễn ra chủ yếu sau năm 2020.", {a: vnDT(t), b: vnDT(N_.dauHa)})
+        : T("Đối chiếu: JRC (1984–2020) ghi nhận nước thường xuyên {a}, khác mức đầu kỳ ({b}) {p} %: có thể do ngưỡng nước của chỉ số, nước nông đục, hoặc mặt nước đã thay đổi trước {y}.", {a: vnDT(t), b: vnDT(N_.dauHa), p: lech.toFixed(0), y: dau.nhan}))}</p>`; }
+    const nong = (N_.cdHa[2] >= N_.cdHa[3] ? K.nong.nuocDat : K.nong.datNuoc).slice(0, 3);
+    if (nong.length && muc !== "on_dinh") { h += `<p class="mu">${esc(T("Nơi thay đổi nhiều nhất"))}: ${nong.map(q => esc(`${gsLL(q)} (${vnDT(q.ha)})`)).join("; ")}</p>`;
+      kn.push(T("Kiểm tra bằng ảnh độ phân giải cao hoặc thực địa tại các điểm: {d}.", {d: nong.map(gsLL).join("; ")})); }
+    if (muc !== "on_dinh") kn.push(T("Đo tốc độ dịch chuyển đường bờ: xuất GeoJSON mặt nước từng kỳ (thẻ Xuất) và đo theo các mặt cắt vuông góc với bờ (kiểu DSAS); đối chiếu mực nước ở trạm đo hoặc đo cao vệ tinh."));
+    kl.push(gsThe("", tieu, h, muc === "ro" && DL.muc !== "thap" ? (p < 0.01 ? "cao" : "vua") : muc === "on_dinh" ? DL.muc : "thap"));
+  }
+  // các nhóm chỉ số khác
+  const nhoms = ["tv", "dt", "dat", "nhiet", "chay", "radar", "clnuoc", "khac"].concat(N_ ? [] : ["nuoc"]);
+  nhoms.forEach(nh => {
+    const cs = K.cs.filter(c => !c.an && (c.nhom === nh || (nh === "khac" && !c.nhom))); if (!cs.length) return;
+    const ds = cs.map(c => ({c, R: K.tk[c.id], m: gsMucDo(K, K.tk[c.id])})), ro = ds.filter(q => q.m.muc === "ro"), dh = ds.filter(q => q.m.muc === "dau_hieu");
+    const nTen = T(GS_NHOM_TEN[nh] || nh), dat = ds.some(q => q.R.dat);
+    if (!ro.length && !dh.length) {                       // cả vùng ổn định, nhưng có thể có thay đổi cục bộ (một khu mất rừng, một khu mới xây...)
+      const cb = ds.filter(q => q.R.xuHa).map(q => { const h = q.R.xuHa, tg = h[0] + h[1] + h[2], huong = h[1] >= h[2] ? -1 : 1, ha = Math.max(h[1], h[2]); return {q, huong, ha, tl: tg ? ha / tg : 0}; })
+        .filter(x => x.ha >= Math.max(1, 0.03 * K.haVung)).sort((a, b) => b.ha - a.ha)[0];
+      if (cb) { const q = cb.q, y = gsY(q.c), m = new Uint8Array(K.N), mP = q.R.dat ? K.datOD : K.vung; for (let i = 0; i < K.N; i++) if ((!mP || mP[i]) && q.R.xu.p[i] < 0.05 && Math.sign(q.R.xu.b[i]) === cb.huong) m[i] = 1;
+        const nong = gsNong(K, m, 3);
+        let h = `<p>${esc(T("Nhìn chung cả vùng không đổi, nhưng {c} {k} rõ trên {a} ({p} % diện tích xét): {y}.", {c: gsTen(q.c), k: cb.huong > 0 ? T("tăng") : T("giảm"), a: vnDT(cb.ha), p: (cb.tl * 100).toFixed(0), y: y[cb.huong > 0 ? 1 : 2]}))}</p>`;
+        if (nong.length) { h += `<p class="mu">${esc(T("Nơi thay đổi rõ nhất"))}: ${nong.map(z => esc(`${gsLL(z)} (${vnDT(z.ha)})`)).join("; ")}</p>`; kn.push(T("{n}: kiểm tra tại {d} (ảnh nền độ phân giải cao, dải ảnh theo năm, thực địa).", {n: nTen, d: nong.map(gsLL).join("; ")})); }
+        kl.push(gsThe("", T("{n}: thay đổi cục bộ", {n: nTen}), h, DL.muc === "thap" ? "thap" : "vua")); tom.push(T("{n}: {k} cục bộ trên {a}", {n: gsThuong(nTen), k: cb.huong > 0 ? T("tăng") : T("giảm"), a: vnDT(cb.ha)})); return; }
+      onDinh.push(nTen); kl.push(gsThe("", T("{n}: không có thay đổi rõ", {n: nTen}), `<p>${esc(cs.length > 1 ? T("Các chỉ số {d} không có xu thế đáng kể trong cả thời kỳ.", {d: cs.map(gsTen).join(", ")}) : T("Chỉ số {d} không có xu thế đáng kể trong cả thời kỳ.", {d: gsTen(cs[0])}))}</p>`, DL.muc)); return; }
+    const chinh = (ro.length ? ro : dh).sort((a, b) => b.m.tl - a.m.tl)[0], huong = chinh.m.huong, y = gsY(chinh.c);
+    let h = `<p><b>${esc(y[huong > 0 ? 1 : 2])}</b>${dat ? ` <span class="mu">${esc(T("(trên phần đất ổn định, không tính dải bờ thay đổi)"))}</span>` : ""}${nh === "clnuoc" ? ` <span class="mu">${esc(T("(chỉ trong mặt nước)"))}</span>` : ""}.</p><ul>`;
+    ro.concat(dh).forEach(q => { const R = q.R, chu = q.m.muc === "ro" ? (q.m.huong > 0 ? T("tăng rõ") : T("giảm rõ")) : (q.m.huong > 0 ? T("có dấu hiệu tăng") : T("có dấu hiệu giảm"));
+      h += `<li>${esc(T("{c} ({y}) {k}: {a} ({ka}) → {b} ({kb}), mỗi năm {s}.", {c: gsTen(q.c), y: gsY(q.c)[0], k: chu, a: gsSo(R.dau), ka: dau.nhan, b: gsSo(R.cuoi), kb: cuoi.nhan, s: (R.sen.b > 0 ? "+" : "") + gsSo(R.sen.b) + (q.c.don ? " " + q.c.don : "")}))}</li>`; });
+    h += "</ul>";
+    const kh = chinh.R.khiHau; if (kh && kh.length >= 4 && nh === "tv") { const v = kh.filter(q => q.tv === q.tv).sort((a, b) => b.tv - a.tv); if (v.length >= 3) h += `<p class="mu">${esc(T("Mùa xanh nhất: {m} (trung vị {a}); thấp nhất: {n} ({b}).", {m: gsThangTen(K, v.slice(0, 2).map(q => q.s)), a: gsSo(v[0].tv), n: gsThangTen(K, [v[v.length - 1].s]), b: gsSo(v[v.length - 1].tv)}))}</p>`; }
+    if (nuocDoi && !dat && nh !== "clnuoc") h += `<p class="mu">${esc(T("Lưu ý: một phần thay đổi có thể chỉ do mặt nước thu hẹp hoặc mở rộng (chỗ trước là nước nay là đất, hoặc ngược lại)."))}</p>`;
+    const xu = chinh.R.xu; if (xu && ro.length) { const m = new Uint8Array(K.N), mP = chinh.R.dat ? K.datOD : K.vung; for (let i = 0; i < K.N; i++) if ((!mP || mP[i]) && xu.p[i] < 0.05 && Math.sign(xu.b[i]) === huong) m[i] = 1;
+      const nong = gsNong(K, m, 3); if (nong.length) { h += `<p class="mu">${esc(T("Nơi thay đổi rõ nhất"))}: ${nong.map(q => esc(`${gsLL(q)} (${vnDT(q.ha)})`)).join("; ")}</p>`;
+        kn.push(T("{n}: kiểm tra tại {d} (ảnh nền độ phân giải cao, dải ảnh theo năm, thực địa).", {n: nTen, d: nong.map(gsLL).join("; ")})); } }
+    if (nh === "clnuoc") h += `<p class="mu">${esc(T("Chỉ số chất lượng nước từ ảnh chỉ là ước tính tương đối; cần mẫu nước để có giá trị tuyệt đối."))}</p>`;
+    const tcG = ro.length ? (DL.muc === "cao" && chinh.R.mk.p < 0.01 ? "cao" : DL.muc === "thap" ? "thap" : "vua") : "thap";
+    const kChu = chinh.m.muc === "ro" ? (huong > 0 ? T("tăng rõ") : T("giảm rõ")) : (huong > 0 ? T("có dấu hiệu tăng") : T("có dấu hiệu giảm"));
+    kl.push(gsThe("", `${nTen}: ${kChu}`, h, tcG)); tom.push(T("{n}: {k} ({y})", {n: gsThuong(nTen), k: kChu, y: y[huong > 0 ? 1 : 2]}));
+  });
+  // tham chiếu Esri: dao động mạnh giữa các năm
+  if (K.tinhTk && K.tinhTk.io) { const io = K.tinhTk.io, ys = Object.keys(io).sort(), dao = Object.keys(GS_IO).filter(k => ys.slice(1).some((y, i) => { const a = io[ys[i]][k] || 0, b = io[y][k] || 0; return Math.max(a, b) > 0.03 * K.haVung && Math.abs(b - a) > 0.5 * Math.max(a, b); }));
+    if (dao.length) kl.push(gsThe("", T("Về bản đồ Esri LULC"), `<p>${esc(T("Các lớp {d} thay đổi hơn một nửa giữa hai năm liền nhau: đây là dao động của phân loại tự động hằng năm, không nhất thiết là thay đổi thật. Chỉ dùng Esri LULC để tham khảo.", {d: dao.map(k => T(GS_IO[k][1])).join(", ")}))}</p>`, "vua")); }
+  if (loai.length / K.ky.length > 0.25) kn.push(T("Nhiều kỳ bị loại vì mây: dùng kỳ quý hoặc năm, hoặc thêm Sentinel-1 (radar, không bị mây) để theo dõi mặt nước mùa mây."));
+  if (g0 === "tb") kn.push(T("Chạy lại với phép tổng hợp trung vị để giảm ảnh hưởng của mây sót."));
+  kn.push(T("Kết quả từ ảnh vệ tinh là chỉ báo: trước khi dùng cho quyết định hành chính, pháp lý cần kiểm chứng bằng ảnh độ phân giải cao, số liệu đo đạc hoặc khảo sát thực địa."));
+  if (onDinh.length) tom.push(T("ổn định: {d}", {d: onDinh.map(gsThuong).join(", ")}));
+  return {tom, tinCayMuc: DL.muc, ketLuan: kl, tinCay, khuyen: kn, cachDoc: gsCachDoc(K)};
+}
+function gsCachDoc(K) {
+  const cs = K.cs.filter(c => !c.an);
+  return `<ul class="sm"><li>${esc(T("Xu thế mỗi năm (độ dốc Sen): tốc độ thay đổi trung bình, ít bị kéo lệch bởi vài giá trị bất thường."))}</li>` +
+    `<li>${esc(T("p (kiểm định Mann–Kendall): khả năng xu thế chỉ là ngẫu nhiên. p < 0.05: xu thế rõ, tin được; 0.05–0.1: có dấu hiệu; lớn hơn: chưa đủ cơ sở."))}</li>` +
+    `<li>${esc(T("Độ tin cậy: cao khi đủ dữ liệu và xu thế rất rõ (p < 0.01); vừa khi rõ nhưng dữ liệu còn thiếu; thấp khi chỉ có dấu hiệu hoặc dữ liệu ít."))}</li>` +
+    `<li>${esc(T("Trung vị vùng: giá trị ở giữa của mọi điểm ảnh trong vùng, ít bị ảnh hưởng bởi vài điểm bất thường."))}</li>` +
+    cs.map(c => `<li><b>${esc(gsTen(c))}</b>: ${esc(gsY(c)[0])}</li>`).join("") + "</ul>";
+}
+function gsDienGiaiHTML(K, coCach) {
+  const D = gsDienGiai(K);
+  return (D.tom && D.tom.length ? `<p class="gs-tom"><b>${esc(T("Tóm lại"))}:</b> ${esc(D.tom.join("; "))}. ${esc(T("Độ tin cậy dữ liệu: {m}.", {m: T(GS_TC[D.tinCayMuc])}))}</p>` : "") +
+    `<h3 class="gs-h3">${esc(T("Kết luận chính"))}</h3>` + D.ketLuan.join("") + D.tinCay +
+    (D.khuyen.length ? `<h3 class="gs-h3">${esc(T("Khuyến nghị"))}</h3><ol class="gs-kn">${D.khuyen.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` : "") +
+    (coCach ? `<h3 class="gs-h3">${esc(T("Cách đọc"))}</h3>${D.cachDoc}` : `<details><summary>${esc(T("Cách đọc"))}</summary>${D.cachDoc}</details>`);
+}
+
 /* ---------------- biểu đồ ---------------- */
-function gsSvgChuoi(K, cid, kieu) {                     // chuỗi trung bình vùng (dải p10–p90) hoặc diện tích theo ngưỡng; đường Sen
+function gsSvgChuoi(K, cid, kieu) {                     // chuỗi trung vị vùng (dải p10–p90) hoặc diện tích theo ngưỡng; kỳ không dùng: bỏ trống; kỳ bất thường: vòng đỏ rỗng; đường Sen
   const R = K.tk[cid], c = K.cs.find(q => q.id === cid), xs = K.ky.map(p => p.x); if (!R) return "";
-  const ys = kieu === "ha" ? R.ha.map(v => v / 100) : R.st.map(s => s.tb), lo_ = kieu === "ha" ? null : R.st.map(s => s.p10), hi_ = kieu === "ha" ? null : R.st.map(s => s.p90);
-  const W = 460, H = 190, mL = 46, mR = 10, mT = 18, mB = 26, fin = ys.concat(lo_ || [], hi_ || []).filter(v => v === v);
+  const ha = kieu === "ha", ys = ha ? R.ha.map(v => v / 100) : R.y, yc = ha ? R.haC.map(v => v / 100) : R.yC, bo = ha ? R.haBo || [] : R.bo || [];
+  const st = R.stP || R.st || [], lo_ = ha ? null : st.map((s, k) => (ys[k] === ys[k] ? s.p10 : NaN)), hi_ = ha ? null : st.map((s, k) => (ys[k] === ys[k] ? s.p90 : NaN));
+  const W = 460, H = 190, mL = 46, mR = 10, mT = 18, mB = 26, fin = ys.concat(lo_ || [], hi_ || [], bo.map(k => yc[k])).filter(v => v === v);
   if (!fin.length) return ""; let y0 = Math.min(...fin), y1 = Math.max(...fin); if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1; } const pad = (y1 - y0) * 0.08; y0 -= pad; y1 += pad;
   const x0 = Math.min(...xs), x1 = Math.max(...xs) + (xs.length < 2 ? 1 : 0), X = v => mL + (v - x0) / (x1 - x0 || 1) * (W - mL - mR), Y = v => H - mB - (v - y0) / (y1 - y0) * (H - mT - mB);
-  const ten = `${kieu === "ha" ? "dien_tich_" : "chuoi_"}${cid}`;
+  const ten = `${ha ? "dien_tich_" : "chuoi_"}${cid}`;
   let s = `<svg data-ten="${ten}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="sans-serif" font-size="9">`;
   for (let k = 0; k <= 4; k++) { const v = y0 + (y1 - y0) * k / 4; s += `<line x1="${mL}" x2="${W - mR}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="#eaecf0"/><text x="${mL - 4}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end" fill="#667085">${gsSo(v)}</text>`; }
-  if (lo_) { const pts = xs.map((x, k) => [x, hi_[k]]).filter(q => q[1] === q[1]).concat(xs.map((x, k) => [x, lo_[k]]).filter(q => q[1] === q[1]).reverse());
-    if (pts.length > 2) s += `<polygon points="${pts.map(q => X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1)).join(" ")}" fill="#c7d2fe" opacity="0.55"/>`; }
-  const pl = xs.map((x, k) => [x, ys[k]]).filter(q => q[1] === q[1]);
-  s += `<polyline points="${pl.map(q => X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1)).join(" ")}" fill="none" stroke="#3730a3" stroke-width="1.6"/>` +
-    pl.map(q => `<circle cx="${X(q[0]).toFixed(1)}" cy="${Y(q[1]).toFixed(1)}" r="2.4" fill="#3730a3"><title>${gsSo(q[1])}</title></circle>`).join("");
-  const sn = kieu === "ha" ? R.haSen : R.sen, mk = kieu === "ha" ? R.haMk : R.mk;
-  if (sn && sn.b === sn.b) { const f = x => (kieu === "ha" ? sn.a / 100 + sn.b / 100 * x : sn.a + sn.b * x);
+  const doan = arr => { const out = []; let cur = []; arr.forEach(q => { if (q[1] === q[1]) cur.push(q); else if (cur.length) { out.push(cur); cur = []; } }); if (cur.length) out.push(cur); return out; };
+  if (lo_) doan(xs.map((x, k) => [x, lo_[k], hi_[k]])).forEach(d => { if (d.length < 2) return; const pts = d.map(q => [q[0], q[2]]).concat(d.map(q => [q[0], q[1]]).reverse());
+    s += `<polygon points="${pts.map(q => X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1)).join(" ")}" fill="#c7d2fe" opacity="0.55"/>`; });
+  const pl = xs.map((x, k) => [x, ys[k]]);
+  doan(pl).forEach(d => { s += `<polyline points="${d.map(q => X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1)).join(" ")}" fill="none" stroke="#3730a3" stroke-width="1.3"/>`; });
+  s += pl.filter(q => q[1] === q[1]).map(q => `<circle cx="${X(q[0]).toFixed(1)}" cy="${Y(q[1]).toFixed(1)}" r="2.1" fill="#3730a3"><title>${gsSo(q[1])}</title></circle>`).join("");
+  s += bo.filter(k => yc[k] === yc[k]).map(k => `<circle cx="${X(xs[k]).toFixed(1)}" cy="${Y(yc[k]).toFixed(1)}" r="3" fill="none" stroke="#dc2626" stroke-width="1.3"><title>${esc(K.ky[k].nhan)}: ${gsSo(yc[k])} (${esc(T("bất thường, không tính"))})</title></circle>`).join("");
+  const nam = ha ? R.haNam : R.nam; if (nam && nam.length > 1) { const pn = nam.filter(q => q.n).map(q => [q.y + 0.5, ha ? q.tv / 100 : q.tv]);
+    s += `<polyline points="${pn.map(q => X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1)).join(" ")}" fill="none" stroke="#f59e0b" stroke-width="2"/>` + pn.map(q => `<rect x="${(X(q[0]) - 2.5).toFixed(1)}" y="${(Y(q[1]) - 2.5).toFixed(1)}" width="5" height="5" fill="#f59e0b"><title>${q[0] - 0.5}: ${gsSo(q[1])}</title></rect>`).join(""); }
+  const sn = ha ? R.haSen : R.sen, mk = ha ? R.haMk : R.mk;
+  if (sn && sn.b === sn.b) { const f = x => (ha ? sn.a / 100 + sn.b / 100 * x : sn.a + sn.b * x);
     s += `<line x1="${X(x0).toFixed(1)}" x2="${X(xs[xs.length - 1]).toFixed(1)}" y1="${Y(f(x0)).toFixed(1)}" y2="${Y(f(xs[xs.length - 1])).toFixed(1)}" stroke="${mk.p < 0.05 ? "#dc2626" : "#98a2b3"}" stroke-dasharray="5 3" stroke-width="1.3"/>`; }
   const nh = K.ky.length > 14 ? Math.ceil(K.ky.length / 10) : 1;
   K.ky.forEach((p, k) => { if (k % nh) return; s += `<text x="${X(p.x).toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#344054">${esc(p.nhan.replace(/^20/, "'"))}</text>`; });
-  s += `<text x="${mL}" y="11" fill="#344054" font-size="10">${esc(kieu === "ha" ? T("{t}, km²", {t: T(c.nguong[2])}) : `${gsTen(c)}${c.don ? " (" + c.don + ")" : ""} · ${T("trung bình vùng, dải p10–p90")}`)}</text></svg>`;
+  s += `<text x="${mL}" y="11" fill="#344054" font-size="10">${esc(ha ? T("{t}, km²", {t: T(c.nguong[2])}) : `${gsTen(c)}${c.don ? " (" + c.don + ")" : ""} · ${T("trung vị vùng, dải p10–p90")}`)}${nam && nam.length > 1 ? ` · <tspan fill="#b45309">${esc(T("vàng: trung vị năm"))}</tspan>` : ""}</text></svg>`;
   return s;
 }
 function gsSvgNuoc(K) {
-  if (!K.nuoc) return ""; const R = {ha: K.nuoc.ha, haSen: K.nuoc.sen, haMk: K.nuoc.mk}, c = K.cs.find(q => q.id === K.nuoc.cs), K2 = Object.assign({}, K, {tk: Object.assign({}, K.tk, {__nuoc: Object.assign({st: []}, R)}), cs: K.cs.concat([Object.assign({}, c, {id: "__nuoc"})])});
+  if (!K.nuoc) return ""; const n = K.nuoc, R = {ha: n.ha, haC: n.haC, haBo: n.bo, haSen: n.sen, haMk: n.mk, haNam: n.nam, st: [], kh: [0, 1]}, c = K.cs.find(q => q.id === n.cs);
+  const K2 = Object.assign({}, K, {tk: Object.assign({}, K.tk, {__nuoc: R}), cs: K.cs.concat([Object.assign({}, c, {id: "__nuoc"})])});
   return gsSvgChuoi(K2, "__nuoc", "ha").replace('data-ten="dien_tich___nuoc"', 'data-ten="dien_tich_mat_nuoc"');
 }
 
+const GS_CSS_KL = ".gs-kl{border-left:4px solid #98a2b3;background:#f8fafc;border-radius:6px;padding:6px 10px;margin:6px 0}.gs-kl p{margin:3px 0}.gs-kl ul{margin:3px 0 3px 18px;padding:0}.gs-kl-t{font-weight:700;margin-bottom:2px}" +
+  ".gs-kl.tc-cao{border-color:#16a34a}.gs-kl.tc-vua{border-color:#f59e0b}.gs-kl.tc-thap{border-color:#dc2626}.gs-tc{font-weight:400;font-size:11px;border-radius:9px;padding:0 6px;margin-left:6px;color:#fff}" +
+  ".gs-tc.tc-cao{background:#16a34a}.gs-tc.tc-vua{background:#d97706}.gs-tc.tc-thap{background:#dc2626}.gs-h3{margin:10px 0 4px}.gs-kn{margin:4px 0 4px 18px;padding:0}.gs-kn li{margin:2px 0}.gs-tom{background:#eef4ff;border:1px solid #c7d7fe;border-radius:6px;padding:7px 10px;margin:6px 0;font-size:1.03em}";
 /* ---------------- bảng điều khiển ---------------- */
 (function gsTao() {
   const st = document.createElement("style");
@@ -604,7 +823,7 @@ function gsSvgNuoc(K) {
     #gsP td,#gsP th{border:1px solid #eaecf0;padding:2px 5px}#gsP td.so,#gsP th.so{text-align:right;font-variant-numeric:tabular-nums}#gsP svg{width:100%;height:auto;border:1px solid #eaecf0;border-radius:6px;background:#fbfcfd;margin:3px 0}
     #gsP .leg{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:11px;margin:3px 0}#gsP .leg i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:3px;border:1px solid rgba(0,0,0,.2)}
     #gsP .leg i.ramp{width:110px;height:10px}#gsP .gs-luu{float:right;font-size:11px;padding:0 6px}#gsGhep canvas{max-width:100%;border:1px solid #eaecf0;border-radius:6px}
-    #gsP input[type=checkbox]{min-height:0;margin:0 3px 0 0;vertical-align:middle}#gsP .gs-uoc{font-size:11px;color:var(--mu)}`;
+    #gsP input[type=checkbox]{min-height:0;margin:0 3px 0 0;vertical-align:middle}#gsP .gs-uoc{font-size:11px;color:var(--mu)}${GS_CSS_KL}#gsP tr.gs-loai td{color:#98a2b3}#gsP tr.gs-bt td{color:#b42318}#gsP details{margin:6px 0}#gsP details>summary{cursor:pointer;font-weight:600}`;
   document.head.appendChild(st);
   (gs$("map") || document.body).insertAdjacentHTML("beforeend", `<div id="gsP" class="pn27" hidden data-noi18n>
   <div class="vg-dau"><b data-t="tieu"></b><span style="margin-left:auto"></span><button id="gsThu" type="button">–</button><button id="gsDong" type="button">×</button>
@@ -616,7 +835,7 @@ function gsSvgNuoc(K) {
       <span data-t="nguon"></span><select id="gsNguon"></select>
       <span data-t="nam"></span><span class="gs-h"><select id="gsA"></select> – <select id="gsB"></select></span>
       <span data-t="buoc"></span><span class="gs-h"><select id="gsBuoc"></select><span data-t="thang"></span><select id="gsT1"></select> – <select id="gsT2"></select></span>
-      <span data-t="may"></span><span class="gs-h"><input id="gsMay" type="number" min="0" max="100" step="5"> % <span data-t="toida"></span><input id="gsToiDa" type="number" min="3" max="120" step="1"></span>
+      <span data-t="may"></span><span class="gs-h"><input id="gsMay" type="number" min="0" max="100" step="5"> % <span data-t="toida"></span><input id="gsToiDa" type="number" min="3" max="120" step="1"> <span data-t="phu"></span><input id="gsPhu" type="number" min="10" max="100" step="5"> %</span>
       <span data-t="luoi"></span><span class="gs-h"><select id="gsLuoi"></select><select id="gsCach"></select></span>
     </div>
     <div class="sm"><b data-t="gopT"></b> <span id="gsGop"></span></div>
@@ -649,7 +868,7 @@ function gsSvgNuoc(K) {
   gs$("gsDong").onclick = () => gsMo(false);
   gs$("gsThu").onclick = () => { const b = gs$("gsBody"); b.hidden = !b.hidden; gs$("gsThu").textContent = b.hidden ? "+" : "–"; };
   gs$("gsChay").onclick = gsChay;
-  ["gsVung", "gsNguon", "gsA", "gsB", "gsBuoc", "gsT1", "gsT2", "gsMay", "gsToiDa", "gsLuoi", "gsCach"].forEach(id => gs$(id).addEventListener("change", () => { gsDoc(); if (id === "gsNguon") { gsVeNam(); gsVeCS(); } gsHien(); }));
+  ["gsVung", "gsNguon", "gsA", "gsB", "gsBuoc", "gsT1", "gsT2", "gsMay", "gsToiDa", "gsPhu", "gsLuoi", "gsCach"].forEach(id => gs$(id).addEventListener("change", () => { gsDoc(); if (id === "gsNguon") { gsVeNam(); gsVeCS(); } gsHien(); }));
   P.addEventListener("change", e => { if (e.target.closest("#gsGop,#gsCS,#gsTinh")) { gsDoc(); gsHien(); } });
   P.addEventListener("click", e => {
     const nb = e.target.closest("[data-nhomchon]"); if (nb) { const ng = nb.dataset.nhomchon, on = nb.dataset.on === "1";
@@ -673,7 +892,7 @@ function gsChu() {
   const w = gs$("gsP"); if (!w) return; const t = (k, s) => w.querySelectorAll(`[data-t="${k}"]`).forEach(e => { e.textContent = s; });
   t("tieu", "⠿ " + T("Giám sát toàn diện"));
   t("gt", T("Chọn vùng, nguồn ảnh vệ tinh, các chỉ số: trang dựng ảnh tổng hợp từng kỳ, chuỗi theo thời gian, xu thế, diện tích mặt nước, thực vật, xây dựng, chất lượng nước, đối chiếu bộ dữ liệu toàn cầu và rút ra nhận định."));
-  t("vung", T("Phạm vi")); t("nguon", T("Nguồn ảnh")); t("nam", T("Năm")); t("buoc", T("Kỳ")); t("thang", T("tháng")); t("may", T("Mây cảnh ≤")); t("toida", T("tối đa cảnh/kỳ"));
+  t("vung", T("Phạm vi")); t("nguon", T("Nguồn ảnh")); t("nam", T("Năm")); t("buoc", T("Kỳ")); t("thang", T("tháng")); t("may", T("Mây cảnh ≤")); t("toida", T("tối đa cảnh/kỳ")); t("phu", T("phủ tối thiểu mỗi kỳ"));
   t("luoi", T("Lưới")); t("gopT", T("Phép tổng hợp từng kỳ:")); t("csT", T("Chỉ số")); t("csGT", T("(mờ: nguồn ảnh này không có băng cần cho chỉ số)")); t("tinhT", T("Lớp tham chiếu toàn cầu (đọc một lần)"));
   t("xemLop", T("Chỉ số")); t("xemCach", T("Bản đồ"));
   t("xuatGT", T("CSV: thống kê mọi chỉ số theo kỳ, diện tích theo ngưỡng, xu thế, mặt nước, tham chiếu. GeoTIFF: mỗi kỳ một băng của chỉ số đang xem. GeoJSON: ranh giới mặt nước từng kỳ (đo đường bờ, như DSAS)."));
@@ -685,7 +904,7 @@ function gsChu() {
   op("gsT1", Array.from({length: 12}, (_, k) => [k + 1, String(k + 1)]), GS.o.t1); op("gsT2", Array.from({length: 12}, (_, k) => [k + 1, String(k + 1)]), GS.o.t2);
   op("gsLuoi", [["150", T("thô (≤ 150 × 150)")], ["250", T("vừa (≤ 250 × 250)")], ["400", T("chi tiết (≤ 400 × 400, chậm)")]], GS.o.luoi);
   op("gsCach", [["cs", T("tính chỉ số từng lần chụp rồi tổng hợp")], ["bang", T("tổng hợp từng băng rồi tính chỉ số")]], GS.o.cach);
-  gs$("gsMay").value = GS.o.may; gs$("gsToiDa").value = GS.o.toiDa; gs$("gsOp").value = GS.o.op;
+  gs$("gsMay").value = GS.o.may; gs$("gsToiDa").value = GS.o.toiDa; gs$("gsPhu").value = GS.o.phu != null ? GS.o.phu : 70; gs$("gsOp").value = GS.o.op;
   gs$("gsGop").innerHTML = GS_GOP.map(([k, s]) => `<label class="gs-chip"><input type="checkbox" value="${k}"${GS.o.gop.includes(k) ? " checked" : ""}>${esc(T(s))}</label>`).join("");
   gs$("gsTinh").innerHTML = GS_TINH.map(([k, s]) => `<label class="gs-chip" style="white-space:normal"><input type="checkbox" value="${k}"${GS.o.tinh.includes(k) ? " checked" : ""}>${esc(T(s))}</label>`).join("");
   gs$("gsThem").textContent = "+ " + T("Thêm từ thư viện"); gs$("gsGhepB").textContent = T("Ghép các kỳ (xem trước)"); gs$("gsXBB").textContent = T("Xuất bản đồ…");
@@ -719,7 +938,7 @@ function gsVeVung() {
 function gsDoc() {
   const o = GS.o, v = id => gs$(id).value, so = (id, d) => { const x = +gs$(id).value; return isFinite(x) ? x : d; };
   o.vung = v("gsVung") || "nhin"; o.nguon = v("gsNguon") || "s2"; o.A = so("gsA", o.A); o.B = so("gsB", o.B); o.buoc = v("gsBuoc"); o.t1 = so("gsT1", 1); o.t2 = so("gsT2", 12);
-  o.may = Math.max(0, Math.min(100, so("gsMay", 50))); o.toiDa = Math.max(3, Math.min(120, so("gsToiDa", 24))); o.luoi = so("gsLuoi", 250); o.cach = v("gsCach");
+  o.may = Math.max(0, Math.min(100, so("gsMay", 50))); o.toiDa = Math.max(3, Math.min(120, so("gsToiDa", 24))); o.phu = Math.max(10, Math.min(100, so("gsPhu", 70))); o.luoi = so("gsLuoi", 250); o.cach = v("gsCach");
   const g = [...gs$("gsGop").querySelectorAll("input:checked")].map(i => i.value); o.gop = g.length ? g : ["tv"];
   o.cs = [...gs$("gsCS").querySelectorAll("input:checked")].map(i => i.value); o.tinh = [...gs$("gsTinh").querySelectorAll("input:checked")].map(i => i.value);
   gsLuu();
@@ -744,7 +963,8 @@ function gsTab(t) {
 
 /* ---------------- hiện kết quả ---------------- */
 function gsVeHet() { const K = GS.kq; if (!K) return; gsVeND(); gsVeChuoi(); gsVeXemCS(); gsVeBang(); gsVeTinhKQ(); gsTab(GS.tab); }
-function gsVeND() { gs$("gsND").innerHTML = gsNhanDinh(GS.kq).map(q => (q.h ? `<p style="margin:6px 0 2px"><b>${esc(q.h)}</b></p>` : "") + q.html).join(""); }
+function gsVeND() { const K = GS.kq; gs$("gsND").innerHTML = gsDienGiaiHTML(K, false) + `<details><summary>${esc(T("Số liệu chi tiết từng chỉ số"))}</summary>` +
+  gsNhanDinh(K).map(q => (q.h ? `<p style="margin:6px 0 2px"><b>${esc(q.h)}</b></p>` : "") + q.html).join("") + "</details>"; }
 function gsVeChuoi() {
   const K = GS.kq, luu = ten => `<button class="gs-luu" type="button" data-svg="${ten}">SVG</button>`; let h = "";
   if (K.nuoc) h += `<p class="mu sm">${T("Diện tích mặt nước theo kỳ; đường đứt: xu thế Sen (đỏ: có ý nghĩa)")}${luu("dien_tich_mat_nuoc")}</p>` + gsSvgNuoc(K);
@@ -774,15 +994,16 @@ function gsVe() {
     : `<span><i style="background:${m.mau}"></i>${esc(m.ten)}${ha && ha[j] > 0 ? ` <span class="mu">${vnDT(ha[j])}</span>` : ""}</span>`).join("") + "</div>";
 }
 function gsVeBang() {
-  const K = GS.kq, g0 = gsGop0(K); let h = `<p class="mu sm">${T("Thống kê trong phạm vi theo kỳ (ảnh tổng hợp {g}); TB có trọng số diện tích.", {g: T((GS_GOP.find(q => q[0] === g0) || [g0, g0])[1])})}</p>`;
+  const K = GS.kq, g0 = gsGop0(K); let h = `<p class="mu sm">${esc(T("Thống kê trong phạm vi theo kỳ (ảnh tổng hợp {g}); TB có trọng số diện tích. Dòng xám: kỳ không dùng (phủ dưới {p} %); dòng đỏ: kỳ bất thường, không tính xu thế.", {g: T((GS_GOP.find(q => q[0] === g0) || [g0, g0])[1]), p: Math.round(K.phuMin * 100)}))}</p>`;
   K.cs.filter(c => !c.an).forEach(c => { const R = K.tk[c.id];
-    h += `<p style="margin:6px 0 2px"><b>${esc(gsTen(c))}</b>${c.don ? " (" + esc(c.don) + ")" : ""}</p><table><tr><th>${T("Kỳ")}</th><th class="so">${T("TB")}</th><th class="so">${T("trung vị")}</th><th class="so">p10</th><th class="so">p90</th><th class="so">${T("độ lệch chuẩn")}</th><th class="so">${T("có dữ liệu")}</th>` +
+    h += `<p style="margin:6px 0 2px"><b>${esc(gsTen(c))}</b>${c.don ? " (" + esc(c.don) + ")" : ""}${R.dat ? ` <span class="mu">${esc(T("(xu thế tính trên phần đất ổn định)"))}</span>` : ""}</p><table><tr><th>${T("Kỳ")}</th><th class="so">${T("phủ")}</th><th class="so">${T("TB")}</th><th class="so">${T("trung vị")}</th><th class="so">p10</th><th class="so">p90</th><th class="so">${T("độ lệch chuẩn")}</th>` +
       (R.ha ? `<th class="so">${esc(T(c.nguong[2]))}</th>` : "") + "</tr>" +
-      K.ky.map((p, k) => { const s = R.st[k]; return `<tr><td>${esc(p.nhan)}</td><td class="so">${gsSo(s.tb)}</td><td class="so">${gsSo(s.tv)}</td><td class="so">${gsSo(s.p10)}</td><td class="so">${gsSo(s.p90)}</td><td class="so">${gsSo(s.std)}</td><td class="so">${vnDT(s.ha)}</td>` +
-        (R.ha ? `<td class="so">${vnDT(R.ha[k])}</td>` : "") + "</tr>"; }).join("") +
+      K.ky.map((p, k) => { const s = R.st[k], cl = !K.dung[k] ? "gs-loai" : R.bo.includes(k) || (R.haBo || []).includes(k) ? "gs-bt" : "";
+        return `<tr class="${cl}"><td>${esc(p.nhan)}</td><td class="so">${Math.round(K.phu[k] * 100)} %</td><td class="so">${gsSo(s.tb)}</td><td class="so">${gsSo(s.tv)}</td><td class="so">${gsSo(s.p10)}</td><td class="so">${gsSo(s.p90)}</td><td class="so">${gsSo(s.std)}</td>` +
+        (R.ha ? `<td class="so">${R.haC[k] === R.haC[k] ? vnDT(R.haC[k]) : "–"}</td>` : "") + "</tr>"; }).join("") +
       `<tr><td colspan="${R.ha ? 8 : 7}" class="mu">${esc(gsXuChu(R.sen, R.mk, c.don))}</td></tr></table>`; });
-  h += `<p style="margin:6px 0 2px"><b>${T("Ảnh dùng theo kỳ")}</b></p><table><tr><th>${T("Kỳ")}</th><th class="so">${T("cảnh tìm thấy")}</th><th class="so">${T("đã đọc")}</th><th class="so">${T("ngày chụp dùng được")}</th></tr>` +
-    K.ky.map((p, k) => `<tr><td>${esc(p.nhan)}</td><td class="so">${K.st[k].tim}</td><td class="so">${K.st[k].doc}</td><td class="so">${K.st[k].dung}</td></tr>`).join("") + "</table>";
+  h += `<p style="margin:6px 0 2px"><b>${T("Ảnh dùng theo kỳ")}</b></p><table><tr><th>${T("Kỳ")}</th><th class="so">${T("cảnh tìm thấy")}</th><th class="so">${T("đã đọc")}</th><th class="so">${T("ngày chụp dùng được")}</th><th class="so">${T("phủ")}</th></tr>` +
+    K.ky.map((p, k) => `<tr class="${K.dung[k] ? "" : "gs-loai"}"><td>${esc(p.nhan)}</td><td class="so">${K.st[k].tim}</td><td class="so">${K.st[k].doc}</td><td class="so">${K.st[k].dung}</td><td class="so">${Math.round(K.phu[k] * 100)} %</td></tr>`).join("") + "</table>";
   gs$("gsBang").innerHTML = h;
 }
 function gsVeTinhKQ() {
@@ -803,13 +1024,25 @@ function gsVeTinhKQ() {
   if (K.tinhLoi) h += `<p class="mu sm">${esc(K.tinhLoi)}</p>`;
   gs$("gsTinhKQ").innerHTML = h;
 }
-function gsGhepCanvas(K, cid, gp, o) {                  // ảnh ghép các kỳ của một chỉ số (xem trước, báo cáo): nhãn kỳ, chú giải, thước
-  o = o || {}; const n = K.ky.length, cot = o.cot || Math.min(n, n > 9 ? 5 : n > 4 ? 4 : n), hang = Math.ceil(n / cot), g = K.g, ar = g.w / g.h;
+function gsCanvasV(K, cid, v) {                        // một mảng giá trị của chỉ số -> canvas (cùng thang màu với bản đồ theo kỳ)
+  const R = K.tk[cid], c = K.cs.find(q => q.id === cid), g = K.g, cv = document.createElement("canvas"); cv.width = g.w; cv.height = g.h; const ctx = cv.getContext && cv.getContext("2d"); if (!ctx || !R) return null;
+  const img = ctx.createImageData(g.w, g.h), d = img.data, lut = gsLut(c.mau || "viridis"), lo = R.kh[0], hi = R.kh[1];
+  for (let i = 0; i < K.N; i++) { const x = v[i]; if (x !== x || (K.vung && !K.vung[i])) continue; const t = Math.max(0, Math.min(255, Math.round((x - lo) / (hi - lo) * 255))); d[i * 4] = lut[t * 3]; d[i * 4 + 1] = lut[t * 3 + 1]; d[i * 4 + 2] = lut[t * 3 + 2]; d[i * 4 + 3] = 255; }
+  ctx.putImageData(img, 0, 0); return cv;
+}
+function gsAnhNhom(K, cid, gp, kieu) {                  // ảnh trung vị theo năm ("nam") hoặc theo tháng/quý qua các năm ("mua") từ các kỳ dùng được -> [{nhan, v}]
+  const A = K.anh[cid][gp] || K.anh[cid][gsGop0(K)], R = K.tk[cid], ok = k => K.dung[k] && !(R && R.bo && R.bo.includes(k)), nh = {};
+  K.ky.forEach((p, k) => { if (!ok(k)) return; const key = kieu === "mua" ? K.mua[k] : p.y; (nh[key] = nh[key] || []).push(k); });
+  return Object.keys(nh).map(Number).sort((a, b) => a - b).map(key => ({nhan: kieu === "mua" ? gsThangTen(K, [key]) : String(key), v: gsTVdiem(A, nh[key], K.N, K.vung), n: nh[key].length}));
+}
+function gsGhepCanvas(K, cid, gp, o) {                  // ảnh ghép các kỳ (hoặc o.mang: [{nhan, v}]) của một chỉ số: nhãn, chú giải, thước
+  o = o || {}; const ds = o.mang || K.ky.map((p, k) => ({nhan: p.nhan, md: `${cid}|${gp}|${k}`})), n = ds.length;
+  const cot = o.cot || Math.min(n, n > 9 ? 5 : n > 4 ? 4 : n), hang = Math.ceil(n / cot), g = K.g, ar = g.w / g.h;
   const tw = o.tw || 180, th = Math.round(tw / ar), lh = 16, pad = 6, legH = 34, W = cot * (tw + pad) + pad, H = hang * (th + lh + pad) + pad + legH;
   const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext && c.getContext("2d"); if (!x) return null;
   x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.font = "11px sans-serif"; x.textAlign = "center"; x.fillStyle = "#1d2939";
   for (let k = 0; k < n; k++) { const cc = k % cot, r = (k / cot) | 0, X0 = pad + cc * (tw + pad), Y0 = pad + r * (th + lh + pad);
-    x.fillText(K.ky[k].nhan, X0 + tw / 2, Y0 + 11); const cv = gsCanvas(K, `${cid}|${gp}|${k}`); if (cv) { x.imageSmoothingEnabled = false; x.drawImage(cv, X0, Y0 + lh, tw, th); }
+    x.fillStyle = "#1d2939"; x.fillText(ds[k].nhan, X0 + tw / 2, Y0 + 11); const cv = ds[k].v ? gsCanvasV(K, cid, ds[k].v) : gsCanvas(K, ds[k].md); if (cv) { x.imageSmoothingEnabled = false; x.drawImage(cv, X0, Y0 + lh, tw, th); }
     x.strokeStyle = "#98a2b3"; x.strokeRect(X0 + 0.5, Y0 + lh + 0.5, tw - 1, th - 1); }
   const m = gsMuc(K, `${cid}|${gp}|0`)[0]; if (m && m.ramp) { const Y = H - legH + 6, L0 = pad, Wl = Math.min(260, W - 2 * pad);
     for (let j = 0; j < Wl; j++) { const c = hqMauDoc(j / Math.max(1, Wl - 1), 0, 1, m.ramp); x.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; x.fillRect(L0 + j, Y, 1.5, 10); } x.strokeStyle = "#667085"; x.strokeRect(L0 + 0.5, Y + 0.5, Wl - 1, 9);
@@ -829,11 +1062,13 @@ function gsTenTep(K, them) { return ("giam_sat_" + [K.ten || "", K.ng, K.ky[0].k
 function gsCSV() {
   const K = GS.kq; if (!K) return; const rows = [], g0 = gsGop0(K);
   K.cs.filter(c => !c.an).forEach(c => { const R = K.tk[c.id];
-    K.ky.forEach((p, k) => { const s = R.st[k]; rows.push({bang: "chi_so", chi_so: c.id, ten: gsTen(c), ky: p.k, nam_giua: +p.x.toFixed(3), phep: g0, tb: s.tb, trung_vi: s.tv, p10: s.p10, p90: s.p90, do_lech: s.std, ha_co_du_lieu: +s.ha.toFixed(3),
-      nguong: c.nguong ? c.nguong[2] : "", ha_nguong: R.ha ? +R.ha[k].toFixed(3) : ""}); });
+    K.ky.forEach((p, k) => { const s = R.st[k]; rows.push({bang: "chi_so", chi_so: c.id, ten: gsTen(c), ky: p.k, nam_giua: +p.x.toFixed(3), phep: g0, phu_du_lieu: +K.phu[k].toFixed(3), dung: K.dung[k] ? 1 : 0, bat_thuong: R.bo.includes(k) ? 1 : 0,
+      tb: s.tb, trung_vi: s.tv, p10: s.p10, p90: s.p90, do_lech: s.std, ha_co_du_lieu: +s.ha.toFixed(3), tv_dat_on_dinh: R.dat ? R.stP[k].tv : "",
+      nguong: c.nguong ? c.nguong[2] : "", ha_nguong: R.ha && R.haC[k] === R.haC[k] ? +R.haC[k].toFixed(3) : ""}); });
     rows.push({bang: "xu_the", chi_so: c.id, ten: gsTen(c), sen_moi_nam: R.sen.b, mk_p: R.mk.p, mk_tau: R.mk.tau, sen_ha_moi_nam: R.haSen ? R.haSen.b : "", mk_p_ha: R.haMk ? R.haMk.p : "",
       ha_giam_y_nghia: R.xuHa ? +R.xuHa[1].toFixed(3) : "", ha_tang_y_nghia: R.xuHa ? +R.xuHa[2].toFixed(3) : ""}); });
-  if (K.nuoc) { K.ky.forEach((p, k) => rows.push({bang: "mat_nuoc", ky: p.k, nam_giua: +p.x.toFixed(3), ha_nuoc: +K.nuoc.ha[k].toFixed(3)}));
+  if (K.nuoc) { K.ky.forEach((p, k) => rows.push({bang: "mat_nuoc", ky: p.k, nam_giua: +p.x.toFixed(3), phu_du_lieu: +K.phu[k].toFixed(3), dung: K.dung[k] ? 1 : 0, bat_thuong: K.nuoc.bo.includes(k) ? 1 : 0,
+      ha_nuoc: K.nuoc.haC[k] === K.nuoc.haC[k] ? +K.nuoc.haC[k].toFixed(3) : "", ha_nuoc_tho: +K.nuoc.haTho[k].toFixed(3)}));
     rows.push({bang: "chuyen_nuoc", ha_nuoc_giu: +K.nuoc.cdHa[1].toFixed(3), ha_nuoc_thanh_dat: +K.nuoc.cdHa[2].toFixed(3), ha_dat_thanh_nuoc: +K.nuoc.cdHa[3].toFixed(3), sen_ha_moi_nam: K.nuoc.sen.b, mk_p: K.nuoc.mk.p}); }
   if (K.tinhTk) { const t = K.tinhTk;
     if (t.jrcTr) Object.keys(t.jrcTr).forEach(k => rows.push({bang: "jrc_chuyen_doi", lop: k, ten_lop: GS_JRC[k] ? T(GS_JRC[k][1]) : k, ha: +t.jrcTr[k].toFixed(3)}));
@@ -841,8 +1076,8 @@ function gsCSV() {
     if (t.io) Object.keys(t.io).forEach(y => Object.keys(t.io[y]).forEach(k => rows.push({bang: "esri_lulc", ky: y, lop: k, ten_lop: GS_IO[k] ? T(GS_IO[k][1]) : k, ha: +t.io[y][k].toFixed(3)})));
     if (t.chay) Object.keys(t.chay).forEach(y => rows.push({bang: "vung_chay", ky: y, ha: +t.chay[y].toFixed(3)})); }
   K.ky.forEach((p, k) => rows.push({bang: "anh", ky: p.k, canh_tim_thay: K.st[k].tim, canh_doc: K.st[k].doc, ngay_dung: K.st[k].dung, ngay: K.st[k].ds.map(s => s.ngay).join(" ")}));
-  download(gsTenTep(K) + ".csv", CORE.toCSV(rows, ["bang", "chi_so", "ten", "ky", "nam_giua", "phep", "tb", "trung_vi", "p10", "p90", "do_lech", "ha_co_du_lieu", "nguong", "ha_nguong", "sen_moi_nam", "mk_p", "mk_tau",
-    "sen_ha_moi_nam", "mk_p_ha", "ha_giam_y_nghia", "ha_tang_y_nghia", "ha_nuoc", "ha_nuoc_giu", "ha_nuoc_thanh_dat", "ha_dat_thanh_nuoc", "lop", "ten_lop", "ha", "canh_tim_thay", "canh_doc", "ngay_dung", "ngay"]), "text/csv");
+  download(gsTenTep(K) + ".csv", CORE.toCSV(rows, ["bang", "chi_so", "ten", "ky", "nam_giua", "phep", "phu_du_lieu", "dung", "bat_thuong", "tb", "trung_vi", "p10", "p90", "do_lech", "ha_co_du_lieu", "tv_dat_on_dinh", "nguong", "ha_nguong", "sen_moi_nam", "mk_p", "mk_tau",
+    "sen_ha_moi_nam", "mk_p_ha", "ha_giam_y_nghia", "ha_tang_y_nghia", "ha_nuoc", "ha_nuoc_tho", "ha_nuoc_giu", "ha_nuoc_thanh_dat", "ha_dat_thanh_nuoc", "lop", "ten_lop", "ha", "canh_tim_thay", "canh_doc", "ngay_dung", "ngay"]), "text/csv");
 }
 function gsTif() {
   const K = GS.kq; if (!K) return; const md = GS.xem || "", L0 = gsLop(K, md);
@@ -937,6 +1172,7 @@ function bcTqMo() {
     document.body.insertAdjacentHTML("beforeend", `<dialog id="dlgBCT" data-noi18n><h3 data-t="tieu" style="margin:0 0 6px"></h3><div class="mu sm" data-t="gt"></div>
       <div class="vg-o"><span data-t="td"></span><input id="bctTieu" type="text"><span data-t="tg"></span><input id="bctTG" type="text"></div>
       <div id="bctMuc" style="margin:6px 0"></div>
+      <div class="row"><span data-t="ct"></span><select id="bctCT"></select></div>
       <div class="row"><label><input type="checkbox" id="bctIn"> <span data-t="in"></span></label><select id="bctDpi"><option value="150">150 dpi</option><option value="300">300 dpi</option></select></div>
       <div class="row"><label><input type="checkbox" id="bctTif"> GeoTIFF</label><label><input type="checkbox" id="bctCSV"> CSV</label></div>
       <div class="mu sm" id="bctTT"></div>
@@ -954,7 +1190,8 @@ function bcTqCo() { return {gs: !!GS.kq, hq: typeof HQ !== "undefined" && !!HQ.k
 function bcTqChu() {
   const d = gs$("dlgBCT"); if (!d) return; const t = (k, s) => d.querySelectorAll(`[data-t="${k}"]`).forEach(e => { e.textContent = s; });
   t("tieu", T("Báo cáo tổng hợp")); t("gt", T("Gom mọi kết quả đang có thành một báo cáo HTML tự chứa (in ra PDF được): bản đồ, biểu đồ, bảng số liệu, nhận định; gói ZIP kèm bản đồ in, GeoTIFF, CSV."));
-  t("td", T("Tiêu đề")); t("tg", T("Tác giả, đơn vị")); t("in", T("Kèm bản đồ in (khung, lưới toạ độ, chú giải) cho từng chỉ số × kỳ trong gói ZIP (chậm)"));
+  t("td", T("Tiêu đề")); t("tg", T("Tác giả, đơn vị")); t("ct", T("Phần chi tiết từng chỉ số:"));
+  gs$("bctCT").innerHTML = [["ro", T("chỉ chỉ số có thay đổi (gọn)")], ["tat", T("mọi chỉ số")]].map(([v, x]) => `<option value="${v}">${esc(x)}</option>`).join(""); gs$("bctCT").value = BCT.chiTiet || "ro"; t("in", T("Kèm bản đồ in (khung, lưới toạ độ, chú giải) cho từng chỉ số × kỳ trong gói ZIP (chậm)"));
   const co = bcTqCo(), K = GS.kq;
   const mT = K ? T("Báo cáo giám sát {v}", {v: K.ten || ""}) : T("Báo cáo kết quả phân tích"), mG = (typeof GT_MAC === "object" && GT_MAC.tac_gia) ? (GT_MAC.tac_gia[LANG] || GT_MAC.tac_gia.vi || "") : "";
   gs$("bctTieu").value = BCT.tieu || mT; gs$("bctTieu").dataset.mac = mT; gs$("bctTG").value = BCT.tacGia || mG; gs$("bctTG").dataset.mac = mG;   // chưa sửa: theo ngôn ngữ, kết quả đang có
@@ -968,13 +1205,13 @@ function bcTqChu() {
 }
 function bcTqDoc() {
   const ti = gs$("bctTieu"), tg = gs$("bctTG"); BCT.tieu = ti.value.trim() === (ti.dataset.mac || "").trim() ? "" : ti.value.trim(); BCT.tacGia = tg.value.trim() === (tg.dataset.mac || "").trim() ? "" : tg.value.trim(); BCT.anhIn = gs$("bctIn").checked; BCT.dpi = +gs$("bctDpi").value || 150;
-  BCT.tif = gs$("bctTif").checked; BCT.csv = gs$("bctCSV").checked;
+  BCT.tif = gs$("bctTif").checked; BCT.csv = gs$("bctCSV").checked; BCT.chiTiet = gs$("bctCT").value || "ro";
   gs$("bctMuc").querySelectorAll("[data-muc]").forEach(i => { if (!i.disabled) BCT.muc[i.dataset.muc] = i.checked; });
   BCT.boCs = [...gs$("bctMuc").querySelectorAll("[data-bccs]")].filter(i => !i.checked).map(i => i.dataset.bccs); bcTqLuu();
 }
 function bcTqTT(s) { const e = gs$("bctTT"); if (e) e.textContent = s || ""; }
-function bcTqAnh(c, max) { try { if (!c) return ""; let cv = c; if (max && c.width > max) { cv = document.createElement("canvas"); cv.width = max; cv.height = Math.round(c.height * max / c.width); cv.getContext("2d").drawImage(c, 0, 0, cv.width, cv.height); }
-  return cv.toDataURL("image/png"); } catch (e) { return ""; } }
+function bcTqAnh(c, max, jpg) { try { if (!c) return ""; let cv = c; if (max && c.width > max) { cv = document.createElement("canvas"); cv.width = max; cv.height = Math.round(c.height * max / c.width); cv.getContext("2d").drawImage(c, 0, 0, cv.width, cv.height); }
+  return jpg ? cv.toDataURL("image/jpeg", 0.85) : cv.toDataURL("image/png"); } catch (e) { return ""; } }   // bản 3.21.2: ảnh liên tục lưu JPEG (báo cáo nhẹ hơn nhiều lần)
 async function bcTqChay(zip) {
   if (!gs$("dlgBCT")) bcTqMo(); bcTqDoc(); const tep = [], co = bcTqCo(), K = GS.kq, nguonDL = new Set(), hinh = {n: 0}, bang = {n: 0};
   const H = s => `<h2 id="m${++hinh.muc || (hinh.muc = 1)}">${esc(s)}</h2>`, fig = (src, cap, cls) => src ? `<figure><img class="${cls || "bd2"}" src="${src}" alt=""><figcaption>${esc(T("Hình {n}.", {n: ++hinh.n}))} ${esc(cap)}</figcaption></figure>` : "";
@@ -985,33 +1222,47 @@ async function bcTqChay(zip) {
     bcTqTT(T("đang dựng báo cáo…"));
     // tóm tắt
     let tom = [];
-    if (K) { const nd = gsNhanDinh(K); const nb = nd.find(q => q.h === T("Biến động nổi bật")); const mn = nd.find(q => q.h === T("Mặt nước và đường bờ"));
-      tom.push(nd[0].html); if (mn) tom.push(mn.html); if (nb) tom.push(nb.html); }
+    if (K) { tom.push(`<p class="mu">${esc(T("Vùng {v} ({ha}), ảnh {ng}, {a}–{b} theo {k}.", {v: K.ten || "", ha: vnDT(K.haVung), ng: T(GS_NG[K.ng].ten), a: K.ky[0].nhan, b: K.ky[K.ky.length - 1].nhan, k: gsKyTen(K)}))}</p>` + gsDienGiaiHTML(K, true)); }
     if (co.hq && BCT.muc.hq) { try { hqTom(); tom.push(`<p><b>${esc(T("Hồi quy chỉ số"))}:</b></p>` + gs$("hqTom").innerHTML); } catch (e) { /* bỏ */ } }
-    if (tom.length) them(T("Tóm tắt kết quả"), tom.join(""));
+    if (tom.length) them(T("Kết luận và khuyến nghị"), tom.join(""));
     // vùng nghiên cứu
     if (BCT.muc.tq) { let h = "";
       const V = K ? {ten: K.ten, mp: K.mp, g: K.g} : null, g = vnG();
       if (K) { const a = CORE.m2ll(K.g.bb[0], K.g.bb[1]), b = CORE.m2ll(K.g.bb[2], K.g.bb[3]);
-        h += tab(T("Vùng nghiên cứu"), `<table><tr><th>${T("Tên")}</th><td>${esc(K.ten || "")}</td></tr><tr><th>${T("Diện tích có dữ liệu")}</th><td>${vnDT(K.nV * K.res * K.res / 1e4)}</td></tr>` +
+        h += tab(T("Vùng nghiên cứu"), `<table><tr><th>${T("Tên")}</th><td>${esc(K.ten || "")}</td></tr><tr><th>${T("Diện tích")}</th><td>${vnDT(K.haVung)}</td></tr>` +
           `<tr><th>${T("Khung (vĩ độ, kinh độ)")}</th><td>${a[1].toFixed(5)}, ${a[0].toFixed(5)} .. ${b[1].toFixed(5)}, ${b[0].toFixed(5)}</td></tr>` +
           (g && g.dia_danh ? `<tr><th>${T("Địa danh")}</th><td>${esc(g.dia_danh)}</td></tr>` : "") + `</table>`); }
       if (K) { bcTqTT(T("đang vẽ bản đồ tổng quan…")); try { const md = gsMdDS(K).find(q => /\|\d+$/.test(q[0])); const R = await bcXbAnh("gs", md ? md[0] : null, {nen: true, dpi: 130, tieuDe: K.ten || "", phuDe: md ? md[1] : ""});
-        if (R) h += fig(bcTqAnh(R.c, 1600), T("Bản đồ tổng quan vùng nghiên cứu trên ảnh nền.")); } catch (e) { /* ảnh nền không cho tải chéo */ } }
+        if (R) h += fig(bcTqAnh(R.c, 1600, true), T("Bản đồ tổng quan vùng nghiên cứu trên ảnh nền.")); } catch (e) { /* ảnh nền không cho tải chéo */ } }
       them(T("Vùng nghiên cứu"), h); }
     // giám sát
-    if (K && BCT.muc.gs) { const csDS = K.cs.filter(c => !c.an && !(BCT.boCs || []).includes(c.id)), g0 = gsGop0(K); let h = gsNhanDinh(K).filter(q => q.h !== T("Biến động nổi bật")).map(q => (q.h ? `<h3>${esc(q.h)}</h3>` : "") + q.html).join("");
-      if (K.nuoc) { h += `<h3>${esc(T("Mặt nước và đường bờ"))}</h3>` + svg(gsSvgNuoc(K), T("Diện tích mặt nước theo kỳ; đường đứt: xu thế Sen."));
-        h += fig(bcTqAnh(gsCanvas(K, "nuoc|cd|"), 1400), T("Chuyển đổi nước – đất giữa kỳ đầu và kỳ cuối: đỏ nước thành đất, xanh lơ đất thành nước, xanh đậm nước giữ nguyên."), "bd");
+    if (K && BCT.muc.gs) { const csDS = K.cs.filter(c => !c.an && !(BCT.boCs || []).includes(c.id)), g0 = gsGop0(K), gT = T((GS_GOP.find(q => q[0] === g0) || [g0, g0])[1]), nhieu = K.ky.length > 16;
+      let h = "";
+      // bảng tổng hợp mọi chỉ số bằng lời
+      const MUC = {ro: "thay đổi rõ", dau_hieu: "có dấu hiệu", on_dinh: "ổn định", thieu: "thiếu dữ liệu"};
+      h += `<h3>${esc(T("Tổng hợp các chỉ số"))}</h3>` + tab(T("Mỗi chỉ số đo gì và thay đổi thế nào ({a} → {b}).", {a: K.dau ? K.dau.nhan : "–", b: K.cuoi ? K.cuoi.nhan : "–"}),
+        `<table><tr><th>${T("Chỉ số")}</th><th>${T("Đo gì")}</th><th>${T("Đầu")}</th><th>${T("Cuối")}</th><th>${T("Mỗi năm")}</th><th>p</th><th>${T("Đánh giá")}</th><th>${T("Ý nghĩa")}</th></tr>` +
+        csDS.map(c => { const R = K.tk[c.id], m = gsMucDo(K, R), y = gsY(c); return `<tr><td>${esc(gsTen(c))}</td><td>${esc(y[0])}</td><td class="so">${gsSo(R.dau)}</td><td class="so">${gsSo(R.cuoi)}</td>` +
+          `<td class="so">${R.sen.b === R.sen.b ? (R.sen.b > 0 ? "+" : "") + gsSo(R.sen.b) : "–"}</td><td class="so">${esc(gsPchu(R.mk.p))}</td><td>${esc(T(MUC[m.muc]))}</td><td>${m.muc === "ro" || m.muc === "dau_hieu" ? esc(y[m.huong > 0 ? 1 : 2]) : ""}</td></tr>`; }).join("") + "</table>" +
+        `<p class="mu sm">${esc(T("Đầu, cuối: trung vị vùng; chỉ số đất, thực vật, xây dựng tính trên phần đất ổn định khi vùng có mặt nước thay đổi."))}</p>`);
+      if (K.nuoc) { h += `<h3>${esc(T("Mặt nước và đường bờ"))}</h3>` + svg(gsSvgNuoc(K), T("Diện tích mặt nước theo kỳ (đã hiệu chỉnh theo độ phủ dữ liệu); vòng đỏ: kỳ bất thường không tính; vàng: trung vị năm; đường đứt: xu thế."));
+        h += fig(bcTqAnh(gsCanvas(K, "nuoc|cd|"), 1400), T("Chuyển đổi nước – đất giữa {a} và {b}: đỏ nước thành đất, xanh lơ đất thành nước, xanh đậm nước giữ nguyên.", {a: K.dau ? K.dau.nhan : "", b: K.cuoi ? K.cuoi.nhan : ""}), "bd");
         h += fig(bcTqAnh(gsCanvas(K, "nuoc|ts|"), 1400), T("Tần suất có nước qua các kỳ (trắng: chưa từng có nước, xanh đậm: luôn có nước)."), "bd"); }
-      for (const c of csDS) { bcTqTT(T("đang dựng phần {c}…", {c: gsTen(c)})); const R = K.tk[c.id];
-        h += `<h3>${esc(gsTen(c))}</h3>` + fig(bcTqAnh(gsGhepCanvas(K, c.id, g0, {tw: 220}), 2000), T("{c}: ảnh tổng hợp {g} từng kỳ, {a}–{b}.", {c: gsTen(c), g: T((GS_GOP.find(q => q[0] === g0) || [g0, g0])[1]), a: K.ky[0].nhan, b: K.ky[K.ky.length - 1].nhan}));
-        h += svg(gsSvgChuoi(K, c.id, "tb"), T("{c}: trung bình vùng theo kỳ, dải p10–p90, đường xu thế Sen.", {c: gsTen(c)}));
-        if (R.ha) h += svg(gsSvgChuoi(K, c.id, "ha"), T("Diện tích {t} theo kỳ.", {t: T(c.nguong[2])}));
+      const chiTiet = BCT.chiTiet === "tat" ? csDS : csDS.filter(c => { const m = gsMucDo(K, K.tk[c.id]).muc; return m === "ro" || m === "dau_hieu"; });
+      if (chiTiet.length < csDS.length) h += `<p class="mu">${esc(T("Phần chi tiết dưới đây chỉ gồm các chỉ số có thay đổi ({n}/{t}); các chỉ số ổn định xem ở bảng tổng hợp.", {n: chiTiet.length, t: csDS.length}))}</p>`;
+      for (const c of chiTiet) { bcTqTT(T("đang dựng phần {c}…", {c: gsTen(c)})); const R = K.tk[c.id];
+        h += `<h3>${esc(gsTen(c))}</h3><p class="mu">${esc(gsY(c)[0])}. ${esc(gsXuChu(R.sen, R.mk, c.don))}${R.dat ? " " + esc(T("(trên phần đất ổn định)")) : ""}</p>`;
+        if (nhieu && K.mua) { h += fig(bcTqAnh(gsGhepCanvas(K, c.id, g0, {tw: 220, mang: gsAnhNhom(K, c.id, g0, "nam")}), 2000, true), T("{c}: ảnh trung vị từng năm (từ các {k} dùng được).", {c: gsTen(c), k: gsKyTen(K)}));
+          h += fig(bcTqAnh(gsGhepCanvas(K, c.id, g0, {tw: 160, cot: 6, mang: gsAnhNhom(K, c.id, g0, "mua")}), 2000, true), T("{c}: trung vị theo {k} qua các năm (biến động mùa).", {c: gsTen(c), k: gsKyTen(K)})); }
+        else h += fig(bcTqAnh(gsGhepCanvas(K, c.id, g0, {tw: 220}), 2000, true), T("{c}: ảnh tổng hợp {g} từng kỳ, {a}–{b}.", {c: gsTen(c), g: gT, a: K.ky[0].nhan, b: K.ky[K.ky.length - 1].nhan}));
+        h += svg(gsSvgChuoi(K, c.id, "tb"), T("{c}: trung vị vùng theo kỳ, dải p10–p90; vòng đỏ: kỳ bất thường; vàng: trung vị năm; đường đứt: xu thế.", {c: gsTen(c)}));
+        if (R.ha) h += svg(gsSvgChuoi(K, c.id, "ha"), T("Diện tích {t} theo kỳ (hiệu chỉnh theo độ phủ).", {t: T(c.nguong[2])}));
         if (R.xu) h += fig(bcTqAnh(gsCanvas(K, `${c.id}|xup|`), 1400), T("{c}: điểm ảnh có xu thế tăng (xanh) hoặc giảm (đỏ) có ý nghĩa (Mann–Kendall p < 0.05).", {c: gsTen(c)}), "bd");
-        h += tab(T("{c}: thống kê trong vùng theo kỳ.", {c: gsTen(c)}), `<table><tr><th>${T("Kỳ")}</th><th>${T("TB")}</th><th>${T("trung vị")}</th><th>p10</th><th>p90</th>${R.ha ? `<th>${esc(T(c.nguong[2]))}</th>` : ""}</tr>` +
-          K.ky.map((p, k) => `<tr><td>${esc(p.nhan)}</td><td>${gsSo(R.st[k].tb)}</td><td>${gsSo(R.st[k].tv)}</td><td>${gsSo(R.st[k].p10)}</td><td>${gsSo(R.st[k].p90)}</td>${R.ha ? `<td>${vnDT(R.ha[k])}</td>` : ""}</tr>`).join("") +
-          `<tr><td colspan="${R.ha ? 6 : 5}">${esc(gsXuChu(R.sen, R.mk, c.don))}</td></tr></table>`); }
+        if (nhieu && R.nam) h += tab(T("{c}: thống kê theo năm (trung vị các {k} dùng được).", {c: gsTen(c), k: gsKyTen(K)}), `<table><tr><th>${T("Năm")}</th><th>${T("số kỳ dùng được")}</th><th>${T("trung vị")}</th><th>${T("thấp nhất")}</th><th>${T("cao nhất")}</th>${R.haNam ? `<th>${esc(T(c.nguong[2]))}</th>` : ""}</tr>` +
+          R.nam.map((q, i) => `<tr><td>${q.y}</td><td class="so">${q.n}</td><td class="so">${gsSo(q.tv)}</td><td class="so">${gsSo(q.min)}</td><td class="so">${gsSo(q.max)}</td>${R.haNam ? `<td class="so">${R.haNam[i].tv === R.haNam[i].tv ? vnDT(R.haNam[i].tv) : "–"}</td>` : ""}</tr>`).join("") + "</table>");
+        else h += tab(T("{c}: thống kê trong vùng theo kỳ.", {c: gsTen(c)}), `<table><tr><th>${T("Kỳ")}</th><th>${T("phủ")}</th><th>${T("TB")}</th><th>${T("trung vị")}</th><th>p10</th><th>p90</th>${R.ha ? `<th>${esc(T(c.nguong[2]))}</th>` : ""}</tr>` +
+          K.ky.map((p, k) => `<tr${K.dung[k] ? "" : ' class="mu"'}><td>${esc(p.nhan)}</td><td class="so">${Math.round(K.phu[k] * 100)} %</td><td class="so">${gsSo(R.st[k].tb)}</td><td class="so">${gsSo(R.st[k].tv)}</td><td class="so">${gsSo(R.st[k].p10)}</td><td class="so">${gsSo(R.st[k].p90)}</td>${R.ha ? `<td class="so">${R.haC[k] === R.haC[k] ? vnDT(R.haC[k]) : "–"}</td>` : ""}</tr>`).join("") + "</table>"); }
+      h += `<details><summary>${esc(T("Số liệu kỹ thuật"))}</summary>` + gsNhanDinh(K).map(q => (q.h ? `<h4>${esc(q.h)}</h4>` : "") + q.html).join("") + "</details>";
       them(T("Kết quả giám sát"), h);
       nguonDL.add(K.ng); }
     if (K && K.tinhTk && BCT.muc.tinh) { gsVeTinhKQ(); let h = gs$("gsTinhKQ").innerHTML;
@@ -1073,7 +1324,7 @@ h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 8px;border-bott
 figure{margin:10px 0 14px}figcaption,.cap{font-size:12.5px;color:#344054;margin:4px 0}.cap{font-weight:600}.tbl{margin:10px 0 14px}img.bd{max-width:100%;border:1px solid #d0d5dd;image-rendering:pixelated;background:#fff}
 img.bd2{max-width:100%;border:1px solid #d0d5dd;background:#fff}svg{max-width:100%;height:auto;border:1px solid #e4e7ec;border-radius:6px;background:#fbfcfd}.toc{background:#f8fafc;border:1px solid #e4e7ec;border-radius:8px;padding:8px 14px}
 .toc ol{margin:4px 0;padding-left:20px}.leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px}i.sw,.leg i,.hq-sw{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin-right:4px;border:1px solid rgba(0,0,0,.25)}
-td.so,th.so{text-align:right}code{font-size:11.5px}.chan{margin-top:28px;border-top:1px solid #e4e7ec;padding-top:8px}@media print{body{margin:0}h2{break-before:page;break-after:avoid}figure,table,svg{break-inside:avoid}.toc{break-after:page}}`;
+td.so,th.so{text-align:right}code{font-size:11.5px}${GS_CSS_KL}details{margin:10px 0}details>summary{cursor:pointer;font-weight:600}h4{font-size:13.5px;margin:12px 0 4px}.chan{margin-top:28px;border-top:1px solid #e4e7ec;padding-top:8px}@media print{body{margin:0}h2{break-before:page;break-after:avoid}figure,table,svg{break-inside:avoid}.toc{break-after:page}}`;
   return `<!doctype html><html lang="${LANG}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(tieu)}</title><style>${css}</style></head><body>` +
     `<h1>${esc(tieu)}</h1><div class="mu sm">${tacGia ? esc(tacGia) + " · " : ""}${esc(T("Geoportal lớp phủ Hải Phòng"))} v${VERSION} · ${esc(new Date().toLocaleString(LANG === "vi" ? "vi-VN" : LANG))}</div>` +
     `<div class="toc"><b>${esc(T("Mục lục"))}</b><ol>${muc.map((m, i) => `<li><a href="#s${i + 1}">${esc(m.ten)}</a></li>`).join("")}</ol><div class="mu sm">${esc(T("{h} hình, {b} bảng", {h: hinh.n, b: bang.n}))}</div></div>` +
