@@ -293,6 +293,46 @@ var XH = (function () {
     dv.setUint32(p + 12, p - c0, true); dv.setUint32(p + 16, c0, true);
     return out;
   }
+  /* bản 3.21.3: ZIP bất đồng bộ -> Blob. Không dựng một mảng byte lớn (Blob ghép từ các phần, trình duyệt tự đưa ra đĩa khi lớn),
+     CRC tính từng khúc và nhường luồng theo thời gian (≤ ~30 ms mỗi lần) nên trang vẫn phản hồi khi đóng gói hàng trăm MB.
+     tep: [{ten, du: Uint8Array | ArrayBuffer | chuỗi | Blob, crc?}] (crc có sẵn thì không đọc lại Blob); o: {tien(i, n, byte), dung() -> true để huỷ} */
+  function gio() { return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now(); }
+  function nghiMoi(ms) { var t0 = gio(); return function (ep) { if (!ep && gio() - t0 < (ms || 30)) return null; return new Promise(function (r) { setTimeout(function () { t0 = gio(); r(); }, 0); }); }; }
+  function docBlob(b) {
+    if (typeof b.arrayBuffer === "function") return b.arrayBuffer();
+    return new Promise(function (ok, no) { var fr = new FileReader(); fr.onload = function () { ok(fr.result); }; fr.onerror = function () { no(fr.error); }; fr.readAsArrayBuffer(b); });
+  }
+  async function crcAsync(u8, nghi) {
+    nghi = nghi || nghiMoi(); var c = 0xFFFFFFFF, K = 1 << 20;
+    for (var a = 0; a < u8.length; a += K) { for (var i = a, e = Math.min(u8.length, a + K); i < e; i++) c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); var w = nghi(); if (w) await w; }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  async function zipAsync(tep, o) {
+    o = o || {}; var nghi = nghiMoi(), parts = [], cd = [], p = 0, huy = function () { if (o.dung && o.dung()) throw Object.assign(new Error("dừng"), {dung: true}); };
+    var now = new Date(), t = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1), dd = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    for (var j = 0; j < tep.length; j++) {
+      huy(); var f = tep[j], d = f.du, phan, len, c;
+      if (typeof d === "string") d = utf8(d); else if (d instanceof ArrayBuffer) d = new Uint8Array(d);
+      if (typeof Blob !== "undefined" && d instanceof Blob) { len = d.size; phan = d; c = f.crc != null ? f.crc : await crcAsync(new Uint8Array(await docBlob(d)), nghi); }
+      else { len = d.length; phan = d; c = f.crc != null ? f.crc : await crcAsync(d, nghi); }
+      var n = utf8(f.ten); if (p + 30 + n.length + len > 0xFFFFFFFF || tep.length > 65535) throw new Error("ZIP > 4 GB / 65535");
+      var h = new Uint8Array(30 + n.length), dv = new DataView(h.buffer);
+      dv.setUint32(0, 0x04034b50, true); dv.setUint16(4, 20, true); dv.setUint16(6, 0x0800, true); dv.setUint16(8, 0, true); dv.setUint16(10, t, true); dv.setUint16(12, dd, true);
+      dv.setUint32(14, c, true); dv.setUint32(18, len, true); dv.setUint32(22, len, true); dv.setUint16(26, n.length, true); dv.setUint16(28, 0, true); h.set(n, 30);
+      parts.push(h, phan); cd.push({n: n, c: c, len: len, off: p}); p += h.length + len;
+      if (o.tien) o.tien(j + 1, tep.length, p);
+      var w = nghi(); if (w) await w;
+    }
+    var tong = 22; cd.forEach(function (f) { tong += 46 + f.n.length; });
+    var out = new Uint8Array(tong), v = new DataView(out.buffer), q = 0;
+    cd.forEach(function (f) {
+      v.setUint32(q, 0x02014b50, true); v.setUint16(q + 4, 20, true); v.setUint16(q + 6, 20, true); v.setUint16(q + 8, 0x0800, true); v.setUint16(q + 10, 0, true);
+      v.setUint16(q + 12, t, true); v.setUint16(q + 14, dd, true); v.setUint32(q + 16, f.c, true); v.setUint32(q + 20, f.len, true); v.setUint32(q + 24, f.len, true);
+      v.setUint16(q + 28, f.n.length, true); v.setUint32(q + 42, f.off, true); out.set(f.n, q + 46); q += 46 + f.n.length;
+    });
+    v.setUint32(q, 0x06054b50, true); v.setUint16(q + 8, cd.length, true); v.setUint16(q + 10, cd.length, true); v.setUint32(q + 12, q, true); v.setUint32(q + 16, p, true);
+    parts.push(out); return new Blob(parts, {type: "application/zip"});
+  }
   var WKT_3857 = 'PROJCS["WGS 84 / Pseudo-Mercator",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],' +
     'PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4326"]],PROJECTION["Mercator_1SP"],' +
     'PARAMETER["central_meridian",0],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],UNIT["metre",1,AUTHORITY["EPSG","9001"]],' +
@@ -355,7 +395,7 @@ var XH = (function () {
   return {lnGamma: lnGamma, gammaQ: gammaQ, chi2sf: chi2sf, chi2inv: chi2inv, erfc: erfc, pHaiPhia: pHaiPhia,
           chol: chol, jacobi: jacobi, irmad: irmad, irmadZ: irmadZ, zTai: zTai,
           olsMot: olsMot, theilSen: theilSen, mannKendall: mannKendall, xuHuong: xuHuong, lopXuHuong: lopXuHuong,
-          tifGhi: tifGhi, zip: zip, pdfGeo: pdfGeo, worldFile: worldFile, auxXml: auxXml, WKT_3857: WKT_3857, qmlLop: qmlLop, qmlLienTuc: qmlLienTuc, crc32: crc32, jpegDpi: jpegDpi, pngDpi: pngDpi,
+          tifGhi: tifGhi, zip: zip, zipAsync: zipAsync, crcAsync: crcAsync, pdfGeo: pdfGeo, worldFile: worldFile, auxXml: auxXml, WKT_3857: WKT_3857, qmlLop: qmlLop, qmlLienTuc: qmlLienTuc, crc32: crc32, jpegDpi: jpegDpi, pngDpi: pngDpi,
           buocDep: buocDep, buocDo: buocDo, dms: dms, thuocTiLe: thuocTiLe};
 })();
 if (typeof module !== "undefined") module.exports = {XH: XH};

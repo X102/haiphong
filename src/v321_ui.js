@@ -158,7 +158,8 @@ const GS_TINH = [["jrc", "JRC Global Surface Water (1984–2020): tần suất, 
                  ["dem", "Copernicus DEM GLO-30: độ cao"], ["chay", "MODIS MCD64A1: vùng cháy theo năm"]];
 const GS_MAC = {vung: "nhin", nguon: "s2", A: 2018, B: 2025, buoc: "nam", t1: 1, t2: 12, may: 50, toiDa: 24, luoi: 250, gop: ["tv"], cach: "cs", phu: 70,
                 cs: ["NDVI", "MNDWI", "NDBI", "NDTI"], them: [], tinh: ["jrc", "io"], op: 0.85};
-var GS = {o: Object.assign({}, GS_MAC, ls("laymau_hp_gs_v1") || {}), kq: null, tok: 0, chay: false, hien: null, tab: "nd", xem: null};
+var GS_MB_TOI_DA = 1500, GS_MB_NANG = 600;             // bản 3.21.3: giới hạn, ngưỡng cảnh báo bộ nhớ kết quả (mọi nguồn)
+var GS = {o: Object.assign({}, GS_MAC, ls("laymau_hp_gs_v1") || {}), kqs: [], iKq: 0, kq: null, tok: 0, chay: false, hien: null, tab: "nd", xem: null};
 function gsLuu() { ls("laymau_hp_gs_v1", GS.o); }
 function gsTen(c) { return c.thuVien ? c.ten : T(c.ten); }               // tên chỉ số theo ngôn ngữ đang chọn (chỉ số thư viện giữ tên gốc)
 function gsCsDinh(id) {                                 // định nghĩa chỉ số: có sẵn của trang giám sát, hoặc của thư viện
@@ -284,25 +285,46 @@ async function gsDocKy(P, X, iKy, soKy) {
   KQ.st.ds.sort((a, b) => (a.ngay < b.ngay ? -1 : 1));
   return KQ;
 }
-function gsTongHop(KQ, X, cs) {                         // ảnh tổng hợp của kỳ cho mọi chỉ số × phép -> {cid: {gop: Float32Array}}
+/* bản 3.21.3: các vòng lặp lớn chạy từng khúc và nhường luồng (≤ 30 ms mỗi lần) để trình duyệt không «không phản hồi» */
+const GS_NGHI = {t: 0, n: 0};
+function gsGio() { return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now(); }
+async function gsNghi(ep) { const t = gsGio(); if (ep || t - GS_NGHI.t > 30) { GS_NGHI.n++; await new Promise(r => setTimeout(r, 0)); GS_NGHI.t = gsGio(); } }
+async function gsTongHop(KQ, X, cs) {                   // ảnh tổng hợp của kỳ cho mọi chỉ số × phép -> {cid: {gop: Float32Array}}
   const N = X.N, D = KQ.D, nb = X.bang.length, buf = new Array(nb).fill(0), tmp = new Float64Array(Math.max(1, D)), out = {}, gops = X.o.gop;
   cs.forEach(c => { out[c.id] = {}; gops.forEach(g => { out[c.id][g] = new Float32Array(N).fill(NaN); }); });
   if (!D) return out;
-  const theoBang = X.o.cach === "bang", bTmp = theoBang ? Array.from({length: nb}, () => new Float64Array(D)) : null;
-  for (let i = 0; i < N; i++) {
-    if (X.vung && !X.vung[i]) continue;
-    if (theoBang) {                                     // gộp từng băng, rồi tính chỉ số từ băng đã gộp
-      const nB = new Array(nb).fill(0);
-      for (let d = 0; d < D; d++) for (let q = 0; q < nb; q++) { const v = KQ.B[q][d * N + i]; if (v === v) bTmp[q][nB[q]++] = v; }
-      gops.forEach(g => { const gb = g === "n" ? "tv" : g; for (let q = 0; q < nb; q++) buf[q] = nB[q] ? GSC.gop(bTmp[q], nB[q], gb) : NaN;
-        cs.forEach(c => { if (c.chi.some(q => buf[q] !== buf[q])) return; const x = g === "n" ? Math.min(...c.chi.map(q => nB[q])) : c.f(buf); if (x != null && isFinite(x)) out[c.id][g][i] = x; }); });
-    } else cs.forEach(c => {                            // mỗi lần quan sát -> chỉ số -> gộp
-      let n = 0;
-      for (let d = 0; d < D; d++) { let ok = true; for (const q of c.chi) { const v = KQ.B[q][d * N + i]; if (v !== v) { ok = false; break; } buf[q] = v; } if (!ok) continue;
-        const x = c.f(buf); if (x != null && isFinite(x)) tmp[n++] = x; }
-      if (n) gops.forEach(g => { out[c.id][g][i] = GSC.gop(tmp, n, g); });
-    });
+  const theoBang = X.o.cach === "bang", bTmp = theoBang ? Array.from({length: nb}, () => new Float64Array(D)) : null, khuc = Math.max(256, Math.floor(4e5 / Math.max(1, D * cs.length)));
+  for (let i0 = 0; i0 < N; i0 += khuc) {
+    for (let i = i0, ie = Math.min(N, i0 + khuc); i < ie; i++) {
+      if (X.vung && !X.vung[i]) continue;
+      if (theoBang) {                                   // gộp từng băng, rồi tính chỉ số từ băng đã gộp
+        const nB = new Array(nb).fill(0);
+        for (let d = 0; d < D; d++) for (let q = 0; q < nb; q++) { const v = KQ.B[q][d * N + i]; if (v === v) bTmp[q][nB[q]++] = v; }
+        gops.forEach(g => { const gb = g === "n" ? "tv" : g; for (let q = 0; q < nb; q++) buf[q] = nB[q] ? GSC.gop(bTmp[q], nB[q], gb) : NaN;
+          cs.forEach(c => { if (c.chi.some(q => buf[q] !== buf[q])) return; const x = g === "n" ? Math.min(...c.chi.map(q => nB[q])) : c.f(buf); if (x != null && isFinite(x)) out[c.id][g][i] = x; }); });
+      } else cs.forEach(c => {                          // mỗi lần quan sát -> chỉ số -> gộp
+        let n = 0;
+        for (let d = 0; d < D; d++) { let ok = true; for (const q of c.chi) { const v = KQ.B[q][d * N + i]; if (v !== v) { ok = false; break; } buf[q] = v; } if (!ok) continue;
+          const x = c.f(buf); if (x != null && isFinite(x)) tmp[n++] = x; }
+        if (n) gops.forEach(g => { out[c.id][g][i] = GSC.gop(tmp, n, g); });
+      });
+    }
+    await gsNghi(); if (X.tok != null) gsDung(X);
   }
+  return out;
+}
+function gsDungTok(tok) { if (tok != null && tok !== GS.tok) throw Object.assign(new Error("dừng"), {dung: true}); }
+async function gsXuTheAsync(xx, cot, m, mua, tok) {    // xu thế từng điểm ảnh, từng khúc
+  const N = cot[0].length, K = cot.length, out = {b: new Float32Array(N).fill(NaN), p: new Float32Array(N).fill(NaN), n: new Uint8Array(N)};
+  const khuc = Math.max(64, Math.floor(3e6 / Math.max(1, mua ? K * K / 6 : K * K)));
+  for (let i = 0; i < N; i += khuc) { if (mua) GSC.xuTheDiemMua(xx, cot, m, mua, i, Math.min(N, i + khuc), out); else GSC.xuTheDiem(xx, cot, m, i, Math.min(N, i + khuc), out);
+    await gsNghi(); gsDungTok(tok); }
+  return out;
+}
+async function gsTVdiemAsync(A, ks, N, m, tok) {        // trung vị từng điểm ảnh qua các kỳ ks, từng khúc
+  const out = new Float32Array(N).fill(NaN), v = new Float64Array(Math.max(1, ks.length)), khuc = Math.max(512, Math.floor(1e6 / Math.max(1, ks.length)));
+  for (let i0 = 0; i0 < N; i0 += khuc) { for (let i = i0, ie = Math.min(N, i0 + khuc); i < ie; i++) { if (m && !m[i]) continue; let n = 0; for (const k of ks) { const x = A[k][i]; if (x === x) v[n++] = x; } if (n) out[i] = GSC.gop(v, n, "tv"); }
+    await gsNghi(); gsDungTok(tok); }
   return out;
 }
 
@@ -336,49 +358,71 @@ async function gsTinh(X, ma) {                          // -> {jrc: {occ, tr}, w
 }
 
 /* ---------------- chạy ---------------- */
-function gsTT(s) { const e = gs$("gsTT"); if (e) e.textContent = s || ""; }
-function gsTien(f) { const e = gs$("gsTien"); if (e) { e.hidden = f == null; e.firstChild.style.width = Math.round(100 * Math.max(0, Math.min(1, f || 0))) + "%"; } }
+function gsTT(s) { const e = gs$("gsTT"); if (e) e.textContent = (GS.chay && GS.tienTo ? GS.tienTo : "") + (s || ""); }
+function gsTien(f) { const e = gs$("gsTien"); if (f != null && GS.tienPhan) f = (GS.tienPhan.j + f) / GS.tienPhan.n; if (e) { e.hidden = f == null; e.firstChild.style.width = Math.round(100 * Math.max(0, Math.min(1, f || 0))) + "%"; } }
 function gsCsChon(o) { return [...new Set((o.cs || []).concat(o.them || []))]; }
-function gsUoc(o) {                                     // ước lượng số kỳ, lưới, bộ nhớ
-  const N0 = GS_NG[o.nguon]; let V = null; try { V = tgVung(o.vung); } catch (e) { return null; } if (!V || !V.bb) return null;
+function gsDsNg(o) { return [o.nguon].concat((o.dsNg || []).filter(n => n !== o.nguon && GS_NG[n])); }
+function gsTenNg(ng) { return T(GS_NG[ng].ten).split(" (")[0]; }
+function gsUoc(o, ng) {                                 // ước lượng số kỳ, lưới, bộ nhớ (một kỳ khi đọc; toàn bộ kết quả)
+  ng = ng || o.nguon; const N0 = GS_NG[ng]; let V = null; try { V = tgVung(o.vung); } catch (e) { return null; } if (!V || !V.bb) return null;
   const lat = CORE.m2ll((V.bb[0] + V.bb[2]) / 2, (V.bb[1] + V.bb[3]) / 2)[1], res0 = N0.res / Math.max(0.2, Math.cos(lat * Math.PI / 180));
-  const g = CORE.gridFor(V.bb, o.luoi, {x0: 0, y1: 0, res0}), ky = gsKyDS(o), nb = N0.bang.length;
-  return {g, V, ky, mb: Math.round(nb * o.toiDa * g.w * g.h * 4 / 1e6), res: g.res * Math.cos(lat * Math.PI / 180), lat};
+  const g = CORE.gridFor(V.bb, o.luoi, {x0: 0, y1: 0, res0}), ky = gsKyDS(Object.assign({}, o, {A: Math.max(o.A, N0.nam0 || o.A)})), nb = N0.bang.length;
+  const nC = gsCsChon(o).filter(id => gsCsBien(id, ng)).length + 1;
+  return {g, V, ky, mb: Math.round(nb * o.toiDa * g.w * g.h * 4 / 1e6), mbKq: Math.round(nC * (o.gop || ["tv"]).length * ky.length * g.w * g.h * 4 / 1e6), res: g.res * Math.cos(lat * Math.PI / 180), lat, nC};
 }
-async function gsChay() {
-  if (GS.chay) { GS.tok++; GS.chay = false; gsNutChay(); gsTien(null); gsTT(T("đã dừng")); return; }
+async function gsChay() {                               // bản 3.21.3: một hoặc nhiều nguồn ảnh, chạy lần lượt
+  if (GS.chay) { GS.tok++; GS.chay = false; GS.tienTo = ""; GS.tienPhan = null; gsNutChay(); gsTien(null); gsTT(T("đã dừng")); return; }
   gsDoc(); const o = JSON.parse(JSON.stringify(GS.o)), tok = ++GS.tok; GS.chay = true; gsNutChay();
   try {
     if (!(o.A <= o.B)) throw new Error(T("năm đầu phải nhỏ hơn hoặc bằng năm cuối"));
-    const U = gsUoc(o); if (!U) throw new Error(T("chưa có phạm vi"));
-    if (U.mb > 1500) throw new Error(T("cần khoảng {m} MB bộ nhớ cho một kỳ: giảm lưới hoặc số cảnh tối đa mỗi kỳ", {m: U.mb}));
-    const ng = o.nguon, N0 = GS_NG[ng], cs = gsCsChon(o).map(id => gsCsBien(id, ng)).filter(Boolean);
-    const coNuoc = ["MNDWI", "NDWI", "VVDB"].map(id => gsCsBien(id, ng)).find(Boolean);
-    if (coNuoc && !cs.some(c => c.id === coNuoc.id)) cs.push(Object.assign({}, coNuoc, {an: true}));           // chỉ số nước để tách mặt nước (không hiện nếu không chọn)
-    if (!cs.filter(c => !c.an).length) throw new Error(T("chưa chọn chỉ số nào dùng được với nguồn ảnh này"));
-    const g = U.g, N = g.w * g.h, V = U.V, vung = V.mp && V.mp.length ? CORE.rasterizeRings(CORE.polysToPixRings(g, V.mp), g.w, g.h) : null;
-    let nV = N; if (vung) { nV = 0; for (let i = 0; i < N; i++) if (vung[i]) nV++; } if (nV < 4) throw new Error(T("phạm vi quá nhỏ"));
-    const p0 = CORE.m2ll(g.bb[0], g.bb[1]), p1 = CORE.m2ll(g.bb[2], g.bb[3]), ky = U.ky; if (!ky.length) throw new Error(T("không có kỳ nào trong khoảng thời gian"));
-    if (ky.length < 2) gsTT(T("chỉ có một kỳ: không tính được xu thế"));
-    const bang = N0.bang.slice(); const X = {o, g, N, nV, vung, ng, bang, tok, luoi: {}, bl: [p0[0], p0[1], p1[0], p1[1]], loi: 0};
-    const K = {o, g, N, nV, vung, ng, ten: V.ten, mp: V.mp || null, ky: [], cs: cs.map(c => ({id: c.id, ten: c.ten, nhom: c.nhom, mau: c.mau, lo: c.lo, hi: c.hi, nguong: c.nguong, nuoc: c.nuoc, trongNuoc: c.trongNuoc, don: c.don, an: c.an, thuVien: c.thuVien})),
-               anh: {}, st: [], res: U.res, luc: new Date().toISOString(), loi: 0};
-    cs.forEach(c => { K.anh[c.id] = {}; o.gop.forEach(gp => { K.anh[c.id][gp] = []; }); });
-    gsTien(0);
-    for (let k = 0; k < ky.length; k++) {
-      gsDung(X); const P = ky[k]; gsTT(T("kỳ {k}: đang tìm cảnh…", {k: P.nhan}));
-      const KQ = await gsDocKy(P, X, k, ky.length); gsDung(X);
-      const TH = gsTongHop(KQ, X, cs);
-      cs.forEach(c => o.gop.forEach(gp => { K.anh[c.id][gp].push(TH[c.id][gp]); }));
-      K.ky.push(P); K.st.push(Object.assign({}, KQ.st, {ds: KQ.st.ds.map(s => ({id: s.id, ngay: s.ngay, may: s.may}))}));
-      KQ.B = null; await new Promise(r => setTimeout(r, 0));
+    const dsNg = gsDsNg(o).filter(ng => (GS_NG[ng].nam0 || 0) <= o.B); if (!dsNg.length) throw new Error(T("không có nguồn nào có ảnh trong khoảng năm đã chọn"));
+    const tongMB = dsNg.reduce((s, ng) => { const U = gsUoc(o, ng); return s + (U ? U.mbKq : 0); }, 0);
+    if (tongMB > GS_MB_TOI_DA) throw new Error(T("kết quả cần khoảng {m} MB bộ nhớ: giảm số chỉ số, số nguồn, độ chi tiết lưới, hoặc dùng kỳ quý hay năm", {m: Math.round(tongMB)}));
+    const Ks = [], hong = [];
+    for (let j = 0; j < dsNg.length; j++) {
+      const ng = dsNg[j], o2 = Object.assign({}, o, {nguon: ng, A: Math.max(o.A, GS_NG[ng].nam0 || o.A), tinh: j ? [] : o.tinh});
+      GS.tienTo = dsNg.length > 1 ? `${T("Nguồn {i}/{n}", {i: j + 1, n: dsNg.length})} · ${gsTenNg(ng)}: ` : ""; GS.tienPhan = dsNg.length > 1 ? {j, n: dsNg.length} : null;
+      try { Ks.push(await gsChayMot(o2, tok)); }
+      catch (e) { if (e.dung || dsNg.length === 1) throw e; hong.push(`${gsTenNg(ng)}: ${e.message || e}`); }
     }
-    gsDung(X); if (o.tinh && o.tinh.length) { try { K.tinh = await gsTinh(X, o.tinh); } catch (e) { if (e.dung) throw e; K.tinhLoi = String(e.message || e); } }
-    K.loi = X.loi; gsPhanTich(K); GS.kq = K; GS.xem = null;
-    gs$("gsKQ").hidden = false; gsVeHet();
-    gsTT(T("xong: {k} kỳ, {c} chỉ số, {n} cảnh dùng được", {k: K.ky.length, c: K.cs.filter(c => !c.an).length, n: K.st.reduce((s, q) => s + q.dung, 0)}) + (X.loi ? " · " + T("{e} cảnh lỗi đọc (bỏ qua)", {e: X.loi}) + ": " + String(X.loiMau || "").slice(0, 160) : ""));
-  } catch (e) { if (tok === GS.tok && !e.dung) gsTT(T("lỗi: ") + (typeof vgLoiDoc === "function" ? vgLoiDoc(e) : (e.message || e))); }
-  finally { if (tok === GS.tok) { GS.chay = false; gsNutChay(); gsTien(null); } }
+    if (!Ks.length) throw new Error(hong.join("; "));
+    GS.tienTo = ""; GS.tienPhan = null;
+    Ks.slice(1).forEach(K2 => { if (!K2.tinhTk && Ks[0].tinhTk) { K2.tinhTk = Ks[0].tinhTk; K2.tinhTu = Ks[0].ng; } });   // thống kê tham chiếu (ha) dùng chung
+    GS.kqs = Ks; GS.iKq = 0; GS.kq = Ks[0]; GS.xem = null; GS.hong = hong; GS.so = Ks.length > 1 ? gsSoNguon(Ks) : null;
+    gs$("gsKQ").hidden = false; gsTT(T("đang vẽ kết quả…")); await gsVeHet();
+    const K = Ks[0], X = K.X0 || {};
+    gsTT(T("xong: {k} kỳ, {c} chỉ số, {n} cảnh dùng được", {k: K.ky.length, c: K.cs.filter(c => !c.an).length, n: K.st.reduce((s, q) => s + q.dung, 0)}) + (X.loi ? " · " + T("{e} cảnh lỗi đọc (bỏ qua)", {e: X.loi}) + ": " + String(X.loiMau || "").slice(0, 160) : "") +
+      (Ks.length > 1 ? " · " + T("{n} nguồn: {d}", {n: Ks.length, d: Ks.map(q => gsTenNg(q.ng)).join(", ")}) : "") + (hong.length ? " · " + T("không chạy được: {d}", {d: hong.join("; ")}) : ""));
+  } catch (e) { if (tok === GS.tok && !e.dung) { GS.tienTo = ""; GS.tienPhan = null; gsTT(T("lỗi: ") + (typeof vgLoiDoc === "function" ? vgLoiDoc(e) : (e.message || e))); } }
+  finally { if (tok === GS.tok) { GS.chay = false; GS.tienTo = ""; GS.tienPhan = null; gsNutChay(); gsTien(null); } }
+}
+async function gsChayMot(o, tok) {                       // một nguồn -> K
+  const U = gsUoc(o); if (!U) throw new Error(T("chưa có phạm vi"));
+  if (U.mb > 1500) throw new Error(T("cần khoảng {m} MB bộ nhớ cho một kỳ: giảm lưới hoặc số cảnh tối đa mỗi kỳ", {m: U.mb}));
+  const ng = o.nguon, N0 = GS_NG[ng], cs = gsCsChon(o).map(id => gsCsBien(id, ng)).filter(Boolean);
+  const coNuoc = ["MNDWI", "NDWI", "VVDB"].map(id => gsCsBien(id, ng)).find(Boolean);
+  if (coNuoc && !cs.some(c => c.id === coNuoc.id)) cs.push(Object.assign({}, coNuoc, {an: true}));           // chỉ số nước để tách mặt nước (không hiện nếu không chọn)
+  if (!cs.filter(c => !c.an).length) throw new Error(T("chưa chọn chỉ số nào dùng được với nguồn ảnh này"));
+  const g = U.g, N = g.w * g.h, V = U.V, vung = V.mp && V.mp.length ? CORE.rasterizeRings(CORE.polysToPixRings(g, V.mp), g.w, g.h) : null;
+  let nV = N; if (vung) { nV = 0; for (let i = 0; i < N; i++) if (vung[i]) nV++; } if (nV < 4) throw new Error(T("phạm vi quá nhỏ"));
+  const p0 = CORE.m2ll(g.bb[0], g.bb[1]), p1 = CORE.m2ll(g.bb[2], g.bb[3]), ky = U.ky; if (!ky.length) throw new Error(T("không có kỳ nào trong khoảng thời gian"));
+  if (ky.length < 2) gsTT(T("chỉ có một kỳ: không tính được xu thế"));
+  const bang = N0.bang.slice(); const X = {o, g, N, nV, vung, ng, bang, tok, luoi: {}, bl: [p0[0], p0[1], p1[0], p1[1]], loi: 0};
+  const K = {o, g, N, nV, vung, ng, ten: V.ten, mp: V.mp || null, ky: [], cs: cs.map(c => ({id: c.id, ten: c.ten, nhom: c.nhom, mau: c.mau, lo: c.lo, hi: c.hi, nguong: c.nguong, nuoc: c.nuoc, trongNuoc: c.trongNuoc, don: c.don, an: c.an, thuVien: c.thuVien})),
+             anh: {}, st: [], res: U.res, luc: new Date().toISOString(), loi: 0, tok};
+  cs.forEach(c => { K.anh[c.id] = {}; o.gop.forEach(gp => { K.anh[c.id][gp] = []; }); });
+  gsTien(0);
+  for (let k = 0; k < ky.length; k++) {
+    gsDung(X); const P = ky[k]; gsTT(T("kỳ {k}: đang tìm cảnh…", {k: P.nhan}));
+    const KQ = await gsDocKy(P, X, k, ky.length); gsDung(X);
+    const TH = await gsTongHop(KQ, X, cs);
+    cs.forEach(c => o.gop.forEach(gp => { K.anh[c.id][gp].push(TH[c.id][gp]); }));
+    K.ky.push(P); K.st.push(Object.assign({}, KQ.st, {ds: KQ.st.ds.map(s => ({id: s.id, ngay: s.ngay, may: s.may}))}));
+    KQ.B = null; await gsNghi(1);
+  }
+  gsDung(X); if (o.tinh && o.tinh.length) { try { K.tinh = await gsTinh(X, o.tinh); } catch (e) { if (e.dung) throw e; K.tinhLoi = String(e.message || e); } }
+  K.loi = X.loi; K.X0 = {loi: X.loi, loiMau: X.loiMau}; gsTT(T("đang phân tích…")); await gsPhanTich(K);
+  return K;
 }
 
 /* ---------------- phân tích ---------------- */
@@ -436,13 +480,15 @@ function gsNong(K, mask, n) {                           // các mảng thay đ�
   const g = K.g, ra = CORE.rowArea(g), nho = Math.max(0.5, 0.005 * K.haVung);
   return GSC.thanhPhan(mask, g.w, g.h, ra).filter(p => p.ha >= nho).slice(0, n || 3).map(p => { const ll = CORE.m2ll(g.x0 + p.cx * g.res, g.y1 - p.cy * g.res); return {ha: p.ha, lat: ll[1], lon: ll[0]}; });
 }
-function gsPhanTich(K) {
+async function gsMapA(arr, f, tok) { const r = []; for (let k = 0; k < arr.length; k++) { r.push(f(arr[k], k)); await gsNghi(); gsDungTok(tok); } return r; }
+async function gsPhanTich(K) {                        // bản 3.21.3: bất đồng bộ, nhường luồng giữa các bước nặng
+  const tok = K.tok;
   const g0 = gsGop0(K), ra = CORE.rowArea(K.g), w = K.g.w, N = K.N, xs = K.ky.map(p => p.x), nK = K.ky.length;
   K.mua = gsMuaCua(K); K.g0 = g0;
   let tong = 0; for (let i = 0; i < N; i++) if (!K.vung || K.vung[i]) tong += ra[(i / w) | 0]; K.haVung = tong / 1e4;
   // 1. độ phủ dữ liệu từng kỳ
   const mang = K.cs.map(c => K.anh[c.id][g0]);
-  K.phu = K.ky.map((_, k) => { let s = 0; for (let i = 0; i < N; i++) { if (K.vung && !K.vung[i]) continue; for (const A of mang) { const x = A[k][i]; if (x === x) { s += ra[(i / w) | 0]; break; } } } return s / tong; });
+  K.phu = await gsMapA(K.ky, (_, k) => { let s = 0; for (let i = 0; i < N; i++) { if (K.vung && !K.vung[i]) continue; for (const A of mang) { const x = A[k][i]; if (x === x) { s += ra[(i / w) | 0]; break; } } } return s / tong; }, tok);
   const phuMin = (K.o.phu != null ? +K.o.phu : 70) / 100; K.phuMin = phuMin;
   K.dung = K.ky.map((_, k) => K.phu[k] >= phuMin && K.phu[k] > 0);
   const nc = gsNhomDauCuoi(K); K.dau = nc.dau; K.cuoi = nc.cuoi; K.chungMua = nc.chung || null;
@@ -450,14 +496,14 @@ function gsPhanTich(K) {
   K.nuoc = null; K.datOD = null; K.datODha = 0;
   const nuocC = K.cs.find(q => q.nuoc);
   if (nuocC) {
-    const M = K.ky.map((_, k) => gsNuocMask(K, k));
-    K.cs.filter(c => c.trongNuoc).forEach(c => K.o.gop.forEach(gp => K.anh[c.id][gp].forEach((a, k) => { const m = M[k]; for (let i = 0; i < N; i++) if (m[i] !== 1) a[i] = NaN; })));
+    const M = await gsMapA(K.ky, (_, k) => gsNuocMask(K, k), tok);
+    for (const c of K.cs.filter(q => q.trongNuoc)) for (const gp of K.o.gop) await gsMapA(K.anh[c.id][gp], (a, k) => { const m = M[k]; for (let i = 0; i < N; i++) if (m[i] !== 1) a[i] = NaN; }, tok);
     const Md = M.filter((_, k) => K.dung[k]), ts = Md.length ? GSC.nuoc(Md, K.vung).ts : new Float32Array(N).fill(NaN);
     const tanSuat = ks => { const f = new Float32Array(N).fill(NaN); if (!ks) return f; for (let i = 0; i < N; i++) { if (K.vung && !K.vung[i]) continue; let c = 0, n = 0; for (const k of ks) { const v = M[k][i]; if (v === 255) continue; c++; if (v) n++; } if (c) f[i] = n / c; } return f; };
     const fd = tanSuat(K.dau && K.dau.ks), fc = tanSuat(K.cuoi && K.cuoi.ks), cd = new Uint8Array(N);
     for (let i = 0; i < N; i++) { if (fd[i] !== fd[i] || fc[i] !== fc[i]) continue; const a = fd[i] >= 0.5, b = fc[i] >= 0.5; cd[i] = a && b ? 1 : a ? 2 : b ? 3 : 4; }
-    const haTho = M.map(m => { let s = 0; for (let i = 0; i < N; i++) if (m[i] === 1) s += ra[(i / w) | 0]; return s / 1e4; });
-    const haCo = M.map(m => { let s = 0; for (let i = 0; i < N; i++) if (m[i] !== 255 && (!K.vung || K.vung[i])) s += ra[(i / w) | 0]; return s / 1e4; });
+    await gsNghi(); const haTho = await gsMapA(M, m => { let s = 0; for (let i = 0; i < N; i++) if (m[i] === 1) s += ra[(i / w) | 0]; return s / 1e4; }, tok);
+    const haCo = await gsMapA(M, m => { let s = 0; for (let i = 0; i < N; i++) if (m[i] !== 255 && (!K.vung || K.vung[i])) s += ra[(i / w) | 0]; return s / 1e4; }, tok);
     const haC = haTho.map((v, k) => (haCo[k] > 0 ? v * K.haVung / haCo[k] : NaN)), md0 = GSC.trungVi(haC.filter((_, k) => K.dung[k]));
     const L = gsLam(K, haC, Math.max(0.5, 0.03 * (md0 || 0))), xt = gsXuThe(K, L.y);
     const h = [0, 0, 0, 0, 0]; for (let i = 0; i < N; i++) if (cd[i]) h[cd[i]] += ra[(i / w) | 0] / 1e4;
@@ -470,30 +516,30 @@ function gsPhanTich(K) {
   // 3. từng chỉ số
   K.tk = {};
   const ksD = K.ky.map((_, k) => k).filter(k => K.dung[k]);
-  K.cs.forEach(c => {
+  for (const c of K.cs) {
     const A = K.anh[c.id][g0], dat = !!(K.datOD && K.datODha >= 0.1 * K.haVung && K.datODha < 0.98 * K.haVung && !c.trongNuoc && c.nhom !== "nuoc" && c.nhom !== "clnuoc" && !c.nuoc && !c.an);
-    const mP = dat ? K.datOD : K.vung, st = A.map(a => GSC.thongKe(a, K.vung, ra, w)), stP = dat ? A.map(a => GSC.thongKe(a, mP, ra, w)) : st;
+    const mP = dat ? K.datOD : K.vung, st = await gsMapA(A, a => GSC.thongKe(a, K.vung, ra, w), tok), stP = dat ? await gsMapA(A, a => GSC.thongKe(a, mP, ra, w), tok) : st;
     const L = gsLam(K, stP.map(s => s.tb), 0), xt = gsXuThe(K, L.y);
     const R = {st, stP, dat, yC: L.c, y: L.y, bo: L.bo, sen: xt.sen, mk: xt.mk, dau: gsTVks(L.y, K.dau && K.dau.ks), cuoi: gsTVks(L.y, K.cuoi && K.cuoi.ks)};
     if (K.mua) { R.nam = gsTheoNam(K, L.y); R.khiHau = gsKhiHau(K, L.y); }
     if (c.nguong) {
-      const haTho = A.map(a => GSC.dienTich(a, K.vung, ra, w, c.nguong[0], c.nguong[1])), haC = haTho.map((v, k) => (st[k].ha > 0 ? v * K.haVung / st[k].ha : NaN));
+      const haTho = await gsMapA(A, a => GSC.dienTich(a, K.vung, ra, w, c.nguong[0], c.nguong[1]), tok), haC = haTho.map((v, k) => (st[k].ha > 0 ? v * K.haVung / st[k].ha : NaN));
       const md0 = GSC.trungVi(haC.filter((_, k) => K.dung[k])), L2 = gsLam(K, haC, Math.max(0.5, 0.03 * (md0 || 0))), x2 = gsXuThe(K, L2.y);
       Object.assign(R, {haTho, haC: L2.c, ha: L2.y, haBo: L2.bo, haSen: x2.sen, haMk: x2.mk, haDau: gsTVks(L2.y, K.dau && K.dau.ks), haCuoi: gsTVks(L2.y, K.cuoi && K.cuoi.ks), haNam: K.mua ? gsTheoNam(K, L2.y) : null});
     }
     const ksX = ksD.filter(k => !L.bo.includes(k));
     if (ksX.length >= 3) { const cot = ksX.map(k => A[k]), xx = ksX.map(k => xs[k]);
-      R.xu = K.mua ? GSC.xuTheDiemMua(xx, cot, K.vung, ksX.map(k => K.mua[k])) : GSC.xuTheDiem(xx, cot, K.vung);
+      R.xu = await gsXuTheAsync(xx, cot, K.vung, K.mua ? ksX.map(k => K.mua[k]) : null, tok);
       const h = [0, 0, 0]; for (let i = 0; i < N; i++) { if (mP && !mP[i]) continue; const b = R.xu.b[i], p = R.xu.p[i]; if (b !== b) continue;
         const a = ra[(i / w) | 0] / 1e4; if (p < 0.05) h[b > 0 ? 2 : 1] += a; else h[0] += a; } R.xuHa = h; }
-    if (K.dau && K.cuoi && K.dau.ks[0] !== K.cuoi.ks[0]) { const a0 = gsTVdiem(A, K.dau.ks, N, K.vung), a1 = gsTVdiem(A, K.cuoi.ks, N, K.vung);
+    if (K.dau && K.cuoi && K.dau.ks[0] !== K.cuoi.ks[0]) { const a0 = await gsTVdiemAsync(A, K.dau.ks, N, K.vung, tok), a1 = await gsTVdiemAsync(A, K.cuoi.ks, N, K.vung, tok);
       R.hieu = new Float32Array(N).fill(NaN); for (let i = 0; i < N; i++) if (a0[i] === a0[i] && a1[i] === a1[i]) R.hieu[i] = a1[i] - a0[i]; }
     const all = []; ksD.forEach(k => { const a = A[k]; for (let i = 0; i < a.length; i += Math.max(1, Math.floor(a.length / 4000))) if (a[i] === a[i]) all.push(a[i]); });
     all.sort((p, q) => p - q); R.kh = c.lo != null && c.hi != null ? [c.lo, c.hi] : all.length ? [GSC.phanVi(all, all.length, 0.02), GSC.phanVi(all, all.length, 0.98)] : [0, 1];
     if (!(R.kh[1] > R.kh[0])) R.kh = [R.kh[0] - 1e-3, R.kh[0] + 1e-3];
     R.bien = all.length ? GSC.phanVi(all, all.length, 0.9) - GSC.phanVi(all, all.length, 0.1) : NaN;
-    K.tk[c.id] = R;
-  });
+    K.tk[c.id] = R; await gsNghi(); gsDungTok(tok);
+  }
   if (K.tinh) { const T_ = K.tinh, dem = (v, f) => { const h = {}; for (let i = 0; i < K.N; i++) { if (K.vung && !K.vung[i]) continue; const x = v[i]; if (x !== x) continue; const k = f ? f(x) : x; h[k] = (h[k] || 0) + ra[(i / w) | 0] / 1e4; } return h; };
     K.tinhTk = {};
     if (T_.jrc) { K.tinhTk.jrcTr = dem(T_.jrc.tr); K.tinhTk.jrcOcc = GSC.thongKe(T_.jrc.occ, K.vung, ra, w); K.tinhTk.jrcThuong = GSC.dienTich(T_.jrc.occ, K.vung, ra, w, 50, ">"); }
@@ -962,7 +1008,10 @@ function gsTab(t) {
 }
 
 /* ---------------- hiện kết quả ---------------- */
-function gsVeHet() { const K = GS.kq; if (!K) return; gsVeND(); gsVeChuoi(); gsVeXemCS(); gsVeBang(); gsVeTinhKQ(); gsTab(GS.tab); }
+async function gsVeHet() {                              // bản 3.21.3: phần chữ vẽ ngay, bản đồ vẽ sau một lần nhường luồng
+  const K = GS.kq; if (!K) return; if (typeof gsVeNg === "function") gsVeNg(); gsVeND(); gsVeChuoi(); gsVeBang(); gsVeTinhKQ(); gsTab(GS.tab);
+  await gsNghi(1); if (GS.kq === K) gsVeXemCS();
+}
 function gsVeND() { const K = GS.kq; gs$("gsND").innerHTML = gsDienGiaiHTML(K, false) + `<details><summary>${esc(T("Số liệu chi tiết từng chỉ số"))}</summary>` +
   gsNhanDinh(K).map(q => (q.h ? `<p style="margin:6px 0 2px"><b>${esc(q.h)}</b></p>` : "") + q.html).join("") + "</details>"; }
 function gsVeChuoi() {
@@ -1035,6 +1084,12 @@ function gsAnhNhom(K, cid, gp, kieu) {                  // ảnh trung vị theo
   K.ky.forEach((p, k) => { if (!ok(k)) return; const key = kieu === "mua" ? K.mua[k] : p.y; (nh[key] = nh[key] || []).push(k); });
   return Object.keys(nh).map(Number).sort((a, b) => a - b).map(key => ({nhan: kieu === "mua" ? gsThangTen(K, [key]) : String(key), v: gsTVdiem(A, nh[key], K.N, K.vung), n: nh[key].length}));
 }
+async function gsAnhNhomA(K, cid, gp, kieu) {           // như gsAnhNhom, tính từng khúc (báo cáo lớn)
+  const A = K.anh[cid][gp] || K.anh[cid][gsGop0(K)], R = K.tk[cid], ok = k => K.dung[k] && !(R && R.bo && R.bo.includes(k)), nh = {}, out = [];
+  K.ky.forEach((p, k) => { if (!ok(k)) return; const key = kieu === "mua" ? K.mua[k] : p.y; (nh[key] = nh[key] || []).push(k); });
+  for (const key of Object.keys(nh).map(Number).sort((a, b) => a - b)) out.push({nhan: kieu === "mua" ? gsThangTen(K, [key]) : String(key), v: await gsTVdiemAsync(A, nh[key], K.N, K.vung), n: nh[key].length});
+  return out;
+}
 function gsGhepCanvas(K, cid, gp, o) {                  // ảnh ghép các kỳ (hoặc o.mang: [{nhan, v}]) của một chỉ số: nhãn, chú giải, thước
   o = o || {}; const ds = o.mang || K.ky.map((p, k) => ({nhan: p.nhan, md: `${cid}|${gp}|${k}`})), n = ds.length;
   const cot = o.cot || Math.min(n, n > 9 ? 5 : n > 4 ? 4 : n), hang = Math.ceil(n / cot), g = K.g, ar = g.w / g.h;
@@ -1059,8 +1114,14 @@ function gsGhepXem() {
 
 /* ---------------- xuất ---------------- */
 function gsTenTep(K, them) { return ("giam_sat_" + [K.ten || "", K.ng, K.ky[0].k, K.ky[K.ky.length - 1].k, them || "", stamp()].map(tenTep313).filter(Boolean).join("_")).slice(0, 150); }
-function gsCSV() {
-  const K = GS.kq; if (!K) return; const rows = [], g0 = gsGop0(K);
+function gsCSV() {                                      // bản 3.21.3: mọi nguồn trong một tệp, cột nguon
+  const K0 = GS.kq; if (!K0) return; const Ks = GS.kqs && GS.kqs.length > 1 ? [K0].concat(GS.kqs.filter(q => q !== K0)) : [K0], rows = [];
+  Ks.forEach(K => { const r0 = rows.length; gsCSVK(K, rows); for (let i = r0; i < rows.length; i++) rows[i] = Object.assign({nguon: K.ng}, rows[i]); });
+  if (GS.so && Ks.length > 1) GS.so.muc.forEach(m => m.ds.forEach(d => rows.push({nguon: d.ng, bang: "doi_chieu", chi_so: m.key, ten: gsSoTen(m), sen_moi_nam: d.sen, mk_p: d.p, danh_gia: d.muc, thong_nhat: m.dong, r_theo_nam: m.r === m.r ? +m.r.toFixed(3) : ""})));
+  download(gsTenTep(K0, Ks.length > 1 ? "nhieu_nguon" : "") + ".csv", CORE.toCSV(rows, Ks.length > 1 ? GS_CSV_COT : GS_CSV_COT.filter(k => k !== "nguon" && k !== "danh_gia" && k !== "thong_nhat" && k !== "r_theo_nam")), "text/csv");   // một nguồn: giữ cột như bản trước
+}
+function gsCSVK(K, rows) {
+  const g0 = gsGop0(K);
   K.cs.filter(c => !c.an).forEach(c => { const R = K.tk[c.id];
     K.ky.forEach((p, k) => { const s = R.st[k]; rows.push({bang: "chi_so", chi_so: c.id, ten: gsTen(c), ky: p.k, nam_giua: +p.x.toFixed(3), phep: g0, phu_du_lieu: +K.phu[k].toFixed(3), dung: K.dung[k] ? 1 : 0, bat_thuong: R.bo.includes(k) ? 1 : 0,
       tb: s.tb, trung_vi: s.tv, p10: s.p10, p90: s.p90, do_lech: s.std, ha_co_du_lieu: +s.ha.toFixed(3), tv_dat_on_dinh: R.dat ? R.stP[k].tv : "",
@@ -1070,15 +1131,15 @@ function gsCSV() {
   if (K.nuoc) { K.ky.forEach((p, k) => rows.push({bang: "mat_nuoc", ky: p.k, nam_giua: +p.x.toFixed(3), phu_du_lieu: +K.phu[k].toFixed(3), dung: K.dung[k] ? 1 : 0, bat_thuong: K.nuoc.bo.includes(k) ? 1 : 0,
       ha_nuoc: K.nuoc.haC[k] === K.nuoc.haC[k] ? +K.nuoc.haC[k].toFixed(3) : "", ha_nuoc_tho: +K.nuoc.haTho[k].toFixed(3)}));
     rows.push({bang: "chuyen_nuoc", ha_nuoc_giu: +K.nuoc.cdHa[1].toFixed(3), ha_nuoc_thanh_dat: +K.nuoc.cdHa[2].toFixed(3), ha_dat_thanh_nuoc: +K.nuoc.cdHa[3].toFixed(3), sen_ha_moi_nam: K.nuoc.sen.b, mk_p: K.nuoc.mk.p}); }
-  if (K.tinhTk) { const t = K.tinhTk;
+  if (K.tinhTk && !K.tinhTu) { const t = K.tinhTk;
     if (t.jrcTr) Object.keys(t.jrcTr).forEach(k => rows.push({bang: "jrc_chuyen_doi", lop: k, ten_lop: GS_JRC[k] ? T(GS_JRC[k][1]) : k, ha: +t.jrcTr[k].toFixed(3)}));
     if (t.wc) Object.keys(t.wc).forEach(y => Object.keys(t.wc[y]).forEach(k => rows.push({bang: "worldcover", ky: y, lop: k, ten_lop: GS_WC[k] ? T(GS_WC[k][1]) : k, ha: +t.wc[y][k].toFixed(3)})));
     if (t.io) Object.keys(t.io).forEach(y => Object.keys(t.io[y]).forEach(k => rows.push({bang: "esri_lulc", ky: y, lop: k, ten_lop: GS_IO[k] ? T(GS_IO[k][1]) : k, ha: +t.io[y][k].toFixed(3)})));
     if (t.chay) Object.keys(t.chay).forEach(y => rows.push({bang: "vung_chay", ky: y, ha: +t.chay[y].toFixed(3)})); }
   K.ky.forEach((p, k) => rows.push({bang: "anh", ky: p.k, canh_tim_thay: K.st[k].tim, canh_doc: K.st[k].doc, ngay_dung: K.st[k].dung, ngay: K.st[k].ds.map(s => s.ngay).join(" ")}));
-  download(gsTenTep(K) + ".csv", CORE.toCSV(rows, ["bang", "chi_so", "ten", "ky", "nam_giua", "phep", "phu_du_lieu", "dung", "bat_thuong", "tb", "trung_vi", "p10", "p90", "do_lech", "ha_co_du_lieu", "tv_dat_on_dinh", "nguong", "ha_nguong", "sen_moi_nam", "mk_p", "mk_tau",
-    "sen_ha_moi_nam", "mk_p_ha", "ha_giam_y_nghia", "ha_tang_y_nghia", "ha_nuoc", "ha_nuoc_tho", "ha_nuoc_giu", "ha_nuoc_thanh_dat", "ha_dat_thanh_nuoc", "lop", "ten_lop", "ha", "canh_tim_thay", "canh_doc", "ngay_dung", "ngay"]), "text/csv");
 }
+const GS_CSV_COT = ["nguon", "bang", "chi_so", "ten", "ky", "nam_giua", "phep", "phu_du_lieu", "dung", "bat_thuong", "tb", "trung_vi", "p10", "p90", "do_lech", "ha_co_du_lieu", "tv_dat_on_dinh", "nguong", "ha_nguong", "sen_moi_nam", "mk_p", "mk_tau",
+    "sen_ha_moi_nam", "mk_p_ha", "ha_giam_y_nghia", "ha_tang_y_nghia", "ha_nuoc", "ha_nuoc_tho", "ha_nuoc_giu", "ha_nuoc_thanh_dat", "ha_dat_thanh_nuoc", "lop", "ten_lop", "ha", "canh_tim_thay", "canh_doc", "ngay_dung", "ngay", "danh_gia", "thong_nhat", "r_theo_nam"];
 function gsTif() {
   const K = GS.kq; if (!K) return; const md = GS.xem || "", L0 = gsLop(K, md);
   if (L0.loai === "ky") { const A = K.anh[L0.cs][L0.gop]; v28TifSo(gsTenTep(K, `${L0.cs}_${L0.gop}_moi_ky`), K.g, A.map(a => Float32Array.from(a)), null); return; }
@@ -1101,17 +1162,21 @@ function gsGeoNuoc() {                                  // ranh giới mặt nư
 
 /* ---------------- nối vào phần còn lại ---------------- */
 const _xbDS321 = xbDS;
-xbDS = function () {                                    // kết quả giám sát trong Xuất bản đồ, Xếp tầng, Báo cáo
-  const ds = _xbDS321.apply(this, arguments), K = GS.kq; if (!K || !K.ky.length) return ds;
-  const md = gsMdDS(K).map(q => [q[0], q[1]]); if (!md.length) return ds;
+function gsXbMuc(K, k, hien) {                          // một kết quả giám sát -> mục trong Xuất bản đồ, Xếp tầng, Báo cáo
+  const md = gsMdDS(K).map(q => [q[0], q[1]]); if (!md.length) return null;
   const c0 = K.cs.find(c => !c.an), d0 = c0 && `${c0.id}|${gsGop0(K)}|${K.ky.length - 1}`;
-  const m0 = GS.xem && md.some(q => q[0] === GS.xem) ? GS.xem : d0 && md.some(q => q[0] === d0) ? d0 : md.filter(q => /\|\d+$/.test(q[0])).slice(-1).concat(md)[0][0];
-  ds.push({k: "gs", nhom: "ket_qua", ten: T("Giám sát {ng} {a}–{b}", {ng: T(GS_NG[K.ng].ten).split(" (")[0], a: K.ky[0].nhan, b: K.ky[K.ky.length - 1].nhan}), md, md0: m0,
-    man: () => !!(GS.hien && map.hasLayer(GS.hien)), op0: () => GS.o.op, bb: K.g.bb,
+  const m0 = hien && GS.xem && md.some(q => q[0] === GS.xem) ? GS.xem : d0 && md.some(q => q[0] === d0) ? d0 : md.filter(q => /\|\d+$/.test(q[0])).slice(-1).concat(md)[0][0];
+  return {k, nhom: "ket_qua", ten: T("Giám sát {ng} {a}–{b}", {ng: T(GS_NG[K.ng].ten).split(" (")[0], a: K.ky[0].nhan, b: K.ky[K.ky.length - 1].nhan}), md, md0: m0,
+    man: () => !!(hien && GS.kq === K && GS.hien && map.hasLayer(GS.hien)), op0: () => GS.o.op, bb: K.g.bb,
     ve: s => ({anh: gsCanvas(K, s.md || m0), bb: K.g.bb}),
-    cg: s => { const m = s.md || m0, lab = (md.find(q => q[0] === m) || [m, m])[1], gr = {k: "gs", tieuDe: lab, muc: gsMuc(K, m)}, dem = gsDem(K, m); if (dem) gr.dem = dem; return gr; },
+    cg: s => { const m = s.md || m0, lab = (md.find(q => q[0] === m) || [m, m])[1], gr = {k, tieuDe: lab, muc: gsMuc(K, m)}, dem = gsDem(K, m); if (dem) gr.dem = dem; return gr; },
     kyMd: s => { const m = String(s.md || m0), p = m.split("|"); if (p[0] === "tinh") return md.filter(q => q[0].startsWith(`tinh|${p[1]}|`) && q[0].split("|")[2]);
-      if (!/^\d+$/.test(p[2] || "")) return []; return md.filter(q => q[0].startsWith(`${p[0]}|${p[1]}|`) && /^\d+$/.test(q[0].split("|")[2])); }});
+      if (!/^\d+$/.test(p[2] || "")) return []; return md.filter(q => q[0].startsWith(`${p[0]}|${p[1]}|`) && /^\d+$/.test(q[0].split("|")[2])); }};
+}
+xbDS = function () {                                    // kết quả giám sát trong Xuất bản đồ, Xếp tầng, Báo cáo; bản 3.21.3: mỗi nguồn một mục (gs: nguồn đang xem; gs_<nguồn>: các nguồn khác)
+  const ds = _xbDS321.apply(this, arguments), K = GS.kq; if (!K || !K.ky.length) return ds;
+  const m = gsXbMuc(K, "gs", true); if (m) ds.push(m);
+  (GS.kqs || []).filter(q => q !== K && q.ky.length).forEach(q => { const m2 = gsXbMuc(q, "gs_" + q.ng, false); if (m2) ds.push(m2); });
   return ds;
 };
 document.addEventListener("vgop31", () => { if (!gs$("gsP").hidden) gsVeVung(); });
@@ -1175,16 +1240,19 @@ function bcTqMo() {
       <div class="row"><span data-t="ct"></span><select id="bctCT"></select></div>
       <div class="row"><label><input type="checkbox" id="bctIn"> <span data-t="in"></span></label><select id="bctDpi"><option value="150">150 dpi</option><option value="300">300 dpi</option></select></div>
       <div class="row"><label><input type="checkbox" id="bctTif"> GeoTIFF</label><label><input type="checkbox" id="bctCSV"> CSV</label></div>
-      <div class="mu sm" id="bctTT"></div>
-      <div class="row" style="justify-content:flex-end"><button type="button" id="bctHTML" class="on"></button><button type="button" id="bctZIP"></button><button type="button" id="bctDong"></button></div></dialog>`);
+      <div class="row"><label><input type="checkbox" id="bctTach"> <span data-t="tach"></span></label></div>
+      <div class="mu sm" id="bctUoc"></div>
+      <div class="mu sm" id="bctTT"></div><div id="bctTien" hidden><i></i></div>
+      <div class="row" style="justify-content:flex-end"><button type="button" id="bctDung" hidden></button><button type="button" id="bctHTML" class="on"></button><button type="button" id="bctZIP"></button><button type="button" id="bctDong"></button></div></dialog>`);
     d = gs$("dlgBCT");
-    const st = document.createElement("style"); st.textContent = "#dlgBCT{max-width:560px;width:calc(100% - 32px)}#dlgBCT input[type=text]{width:100%;box-sizing:border-box}#dlgBCT input[type=checkbox]{min-height:0;margin:0 4px 0 0;vertical-align:middle}#bctMuc label{display:block;margin:2px 0}#bctMuc .mu{margin-left:22px;font-size:11px}";
+    const st = document.createElement("style"); st.textContent = "#dlgBCT{max-width:560px;width:calc(100% - 32px)}#dlgBCT input[type=text]{width:100%;box-sizing:border-box}#dlgBCT input[type=checkbox]{min-height:0;margin:0 4px 0 0;vertical-align:middle}#bctMuc label{display:block;margin:2px 0}#bctMuc .mu{margin-left:22px;font-size:11px}#bctTien{height:4px;background:#dfe5ec;border-radius:2px;overflow:hidden;margin:4px 0}#bctTien i{display:block;height:100%;width:0;background:#7c3aed;transition:width .2s}";
     document.head.appendChild(st);
     gs$("bctDong").onclick = () => d.close();
     gs$("bctHTML").onclick = () => bcTqChay(false); gs$("bctZIP").onclick = () => bcTqChay(true);
+    gs$("bctDung").onclick = () => { if (BCX.chay) { BCX.tok++; BCX.chay = false; bcTqNut(); bcTien(null); bcTqTT(T("đã dừng tạo báo cáo")); } };
     d.addEventListener("change", bcTqDoc);
   }
-  bcTqChu(); if (!d.open) (d.showModal ? d.showModal() : d.show());
+  bcTqChu(); bcTqNut(); if (!d.open) (d.showModal ? d.showModal() : d.show());
 }
 function bcTqCo() { return {gs: !!GS.kq, hq: typeof HQ !== "undefined" && !!HQ.kq, pl: typeof PL !== "undefined" && !!PL.kq, cd: typeof CD !== "undefined" && !!CD.kq, tk: typeof TK !== "undefined" && !!(TK && TK.kq)}; }
 function bcTqChu() {
@@ -1202,29 +1270,92 @@ function bcTqChu() {
     (K ? `<div class="mu">${esc(T("Chỉ số đưa vào báo cáo:"))} ` + K.cs.filter(c => !c.an).map(c => `<label style="display:inline-block;margin-right:8px"><input type="checkbox" data-bccs="${esc(c.id)}"${(BCT.boCs || []).includes(c.id) ? "" : " checked"}> ${esc(gsTen(c))}</label>`).join("") + "</div>" : "");
   gs$("bctIn").checked = !!BCT.anhIn; gs$("bctDpi").value = String(BCT.dpi || 150); gs$("bctTif").checked = BCT.tif !== false; gs$("bctCSV").checked = BCT.csv !== false;
   gs$("bctHTML").textContent = T("Tạo báo cáo HTML"); gs$("bctZIP").textContent = T("Tạo gói ZIP (báo cáo + bản đồ + số liệu)"); gs$("bctDong").textContent = T("Đóng");
+  gs$("bctDung").textContent = "■ " + T("Dừng"); t("tach", T("Trong gói ZIP, ảnh tách thành tệp riêng (thư mục hinh/): HTML nhẹ, mở nhanh")); gs$("bctTach").checked = BCT.tachAnh !== false; bcUocHien();
 }
 function bcTqDoc() {
   const ti = gs$("bctTieu"), tg = gs$("bctTG"); BCT.tieu = ti.value.trim() === (ti.dataset.mac || "").trim() ? "" : ti.value.trim(); BCT.tacGia = tg.value.trim() === (tg.dataset.mac || "").trim() ? "" : tg.value.trim(); BCT.anhIn = gs$("bctIn").checked; BCT.dpi = +gs$("bctDpi").value || 150;
-  BCT.tif = gs$("bctTif").checked; BCT.csv = gs$("bctCSV").checked; BCT.chiTiet = gs$("bctCT").value || "ro";
+  BCT.tif = gs$("bctTif").checked; BCT.csv = gs$("bctCSV").checked; BCT.chiTiet = gs$("bctCT").value || "ro"; BCT.tachAnh = gs$("bctTach").checked;
   gs$("bctMuc").querySelectorAll("[data-muc]").forEach(i => { if (!i.disabled) BCT.muc[i.dataset.muc] = i.checked; });
-  BCT.boCs = [...gs$("bctMuc").querySelectorAll("[data-bccs]")].filter(i => !i.checked).map(i => i.dataset.bccs); bcTqLuu();
+  BCT.boCs = [...gs$("bctMuc").querySelectorAll("[data-bccs]")].filter(i => !i.checked).map(i => i.dataset.bccs); bcTqLuu(); bcUocHien();
 }
 function bcTqTT(s) { const e = gs$("bctTT"); if (e) e.textContent = s || ""; }
+/* bản 3.21.3: báo cáo lớn không làm đơ trình duyệt
+   - ảnh mã hoá bằng canvas.toBlob (bất đồng bộ), giữ dạng Blob nén; HTML lắp từ các phần (không nối một chuỗi khổng lồ);
+   - gói ZIP: ảnh tách thành tệp riêng trong hinh/ (HTML nhẹ, mở nhanh) hoặc nhúng; ZIP dựng bằng XH.zipAsync (CRC từng khúc, Blob ghép);
+   - mọi bước dài nhường luồng; nút Dừng huỷ giữa chừng; thanh tiến độ; ước tính dung lượng trước khi tạo. */
+var BCX = {tok: 0, chay: false};
+function bcDung(tok) { if (tok !== BCX.tok) throw Object.assign(new Error("dừng"), {dung: true}); }
+function bcMB(b) { return b >= 1e9 ? (b / 1e9).toFixed(2) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " kB"; }
+function bcTien(f) { const e = gs$("bctTien"); if (e) { e.hidden = f == null; e.firstChild.style.width = Math.round(100 * Math.max(0, Math.min(1, f || 0))) + "%"; } }
+function bcTqNut() { const c = BCX.chay; ["bctHTML", "bctZIP"].forEach(id => { const b = gs$(id); if (b) b.disabled = c; }); const d = gs$("bctDung"); if (d) d.hidden = !c; }
+async function bcBlob(c, kieu, q) {                      // canvas -> Blob, không chặn luồng chính khi trình duyệt hỗ trợ toBlob
+  if (c.toBlob && !BCX.khongBlob) { try { const b = await new Promise((ok, no) => { const hg = setTimeout(() => { BCX.khongBlob = true; no(new Error("toBlob: hết giờ")); }, 10000);   // trình duyệt không gọi lại: từ đó dùng toDataURL
+      try { c.toBlob(x => { clearTimeout(hg); x ? ok(x) : no(new Error("toBlob")); }, kieu, q); } catch (e) { clearTimeout(hg); no(e); } }); if (b && b.size) return b; } catch (e) { /* dùng toDataURL */ } }
+  const u = c.toDataURL(kieu, q), s = atob(u.slice(u.indexOf(",") + 1)), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Blob([a], {type: kieu});
+}
+function bcDataURL(b) { return new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => no(fr.error); fr.readAsDataURL(b); }); }
+async function bcAnh(ctx, c, max, jpg) {                 // canvas -> chỗ giữ ảnh trong HTML ("\u0000IMGn\u0000"); ảnh lưu dạng Blob
+  try { if (!c) return ""; bcDung(ctx.tok); let cv = c; if (max && c.width > max) { cv = document.createElement("canvas"); cv.width = max; cv.height = Math.round(c.height * max / c.width); cv.getContext("2d").drawImage(c, 0, 0, cv.width, cv.height); }
+    const kieu = jpg ? "image/jpeg" : "image/png", b = await bcBlob(cv, kieu, 0.85); ctx.anh.push({b, duoi: jpg ? "jpg" : "png"}); ctx.byte += b.size; await gsNghi(); return `\u0000IMG${ctx.anh.length - 1}\u0000`; }
+  catch (e) { if (e && e.dung) throw e; return ""; }
+}
+async function bcGhep(ctx, html, tach) {                 // HTML có chỗ giữ ảnh -> {parts (cho Blob), tep: ảnh tách riêng, byte}
+  const d = html.split(/\u0000IMG(\d+)\u0000/), parts = [], tep = []; let byte = 0;
+  for (let i = 0; i < d.length; i++) {
+    if (i % 2 === 0) { parts.push(d[i]); byte += d[i].length; continue; }
+    const k = +d[i], a = ctx.anh[k]; if (!a) continue;
+    if (tach) { const ten = `hinh/hinh_${String(k + 1).padStart(3, "0")}.${a.duoi}`; parts.push(ten); tep.push({ten, du: a.b}); byte += ten.length; }
+    else { const u = await bcDataURL(a.b); parts.push(u); byte += u.length; }
+    bcDung(ctx.tok); await gsNghi();
+  }
+  return {parts, tep, byte};
+}
+async function bcTepThem(tep, ten, du) {                 // tệp lớn: tính CRC từng khúc rồi chuyển thành Blob (trình duyệt tự đưa ra đĩa khi cần)
+  if (du instanceof Uint8Array && du.length > (1 << 20)) { const crc = await XH.crcAsync(du); tep.push({ten, du: new Blob([du]), crc}); } else tep.push({ten, du});
+  await gsNghi();
+}
+function bcBangTH(K, csDS) {                             // bảng tổng hợp mọi chỉ số bằng lời
+  const MUC = {ro: "thay đổi rõ", dau_hieu: "có dấu hiệu", on_dinh: "ổn định", thieu: "thiếu dữ liệu"};
+  return `<table><tr><th>${T("Chỉ số")}</th><th>${T("Đo gì")}</th><th>${T("Đầu")}</th><th>${T("Cuối")}</th><th>${T("Mỗi năm")}</th><th>p</th><th>${T("Đánh giá")}</th><th>${T("Ý nghĩa")}</th></tr>` +
+    csDS.map(c => { const R = K.tk[c.id], m = gsMucDo(K, R), y = gsY(c); return `<tr><td>${esc(gsTen(c))}</td><td>${esc(y[0])}</td><td class="so">${gsSo(R.dau)}</td><td class="so">${gsSo(R.cuoi)}</td>` +
+      `<td class="so">${R.sen.b === R.sen.b ? (R.sen.b > 0 ? "+" : "") + gsSo(R.sen.b) : "–"}</td><td class="so">${esc(gsPchu(R.mk.p))}</td><td>${esc(T(MUC[m.muc]))}</td><td>${m.muc === "ro" || m.muc === "dau_hieu" ? esc(y[m.huong > 0 ? 1 : 2]) : ""}</td></tr>`; }).join("") + "</table>";
+}
+function bcUoc() {                                       // ước tính dung lượng báo cáo HTML (ảnh nhúng) và gói ZIP, theo byte
+  const K = GS.kq; if (!K) return null; const Ks = [K].concat((GS.kqs || []).filter(q => q !== K)), boCs = BCT.boCs || [];
+  const csK = Kx => Kx.cs.filter(c => !c.an && !boCs.includes(c.id)), px = K.g.w * K.g.h, nhieu = K.ky.length > 16;
+  const anhCS = Math.min(2000 * 1400, Math.max(1, K.ky.length) * 220 * 220 * K.g.h / Math.max(1, K.g.w)) * 0.35 * (nhieu && K.mua ? 2 : 1) + Math.min(1400 * 1400, px) * 0.6;
+  let anh = 0.3e6 + csK(K).length * anhCS + (K.nuoc ? 2 * Math.min(1400 * 1400, px) * 0.4 : 0);
+  let tif = 0; if (BCT.tif) Ks.forEach(Kx => { const n = Kx.g.w * Kx.g.h; csK(Kx).forEach(c => { tif += n * 4 * (Kx.ky.length + (Kx.tk[c.id].xu ? 2 : 0)); }); if (Kx.nuoc) tif += n * 4; });
+  const nIn = BCT.anhIn ? csK(K).length * K.ky.length + csK(K).filter(c => K.tk[c.id].xu).length + (K.nuoc ? 2 : 0) : 0, mIn = (BCT.dpi >= 300 ? 3.2e6 : 0.9e6) * nIn;
+  return {html: anh * 1.37 + 0.4e6 * Ks.length, zip: anh + 0.4e6 * Ks.length + tif + mIn, nIn};
+}
+function bcUocHien() {                                   // dòng ước tính trong hộp thoại, cảnh báo khi lớn
+  const e = gs$("bctUoc"); if (!e) return; const U = bcUoc(); if (!U) { e.textContent = ""; return; }
+  let t = T("Ước tính: báo cáo HTML ~{a}; gói ZIP ~{b}.", {a: bcMB(U.html), b: bcMB(U.zip)});
+  if (U.html > 60e6) t += " " + T("Báo cáo HTML lớn: nên dùng gói ZIP (ảnh tách thành tệp riêng, HTML mở nhanh).");
+  if (U.zip > 1.5e9) t += " " + T("Gói rất lớn: bỏ bớt bản đồ in hoặc GeoTIFF, giảm dpi hoặc số chỉ số.");
+  e.textContent = t; e.style.color = U.html > 60e6 || U.zip > 1.5e9 ? "#b54708" : "";
+}
 function bcTqAnh(c, max, jpg) { try { if (!c) return ""; let cv = c; if (max && c.width > max) { cv = document.createElement("canvas"); cv.width = max; cv.height = Math.round(c.height * max / c.width); cv.getContext("2d").drawImage(c, 0, 0, cv.width, cv.height); }
   return jpg ? cv.toDataURL("image/jpeg", 0.85) : cv.toDataURL("image/png"); } catch (e) { return ""; } }   // bản 3.21.2: ảnh liên tục lưu JPEG (báo cáo nhẹ hơn nhiều lần)
-async function bcTqChay(zip) {
-  if (!gs$("dlgBCT")) bcTqMo(); bcTqDoc(); const tep = [], co = bcTqCo(), K = GS.kq, nguonDL = new Set(), hinh = {n: 0}, bang = {n: 0};
+async function bcTqChay(zip) {                          // bản 3.21.3: bất đồng bộ (ảnh mã hoá bằng toBlob, nhường luồng, Blob từng phần, ZIP từng khúc), dừng được
+  if (!gs$("dlgBCT")) bcTqMo(); if (BCX.chay) return null; bcTqDoc();
+  const tok = ++BCX.tok, ctx = {tok, anh: [], byte: 0}, tep = [], co = bcTqCo(), K = GS.kq, Kp = (GS.kqs || []).filter(q => q !== K), nguonDL = new Set(), hinh = {n: 0}, bang = {n: 0};
+  const tachAnh = !!zip && BCT.tachAnh !== false; BCX.chay = true; bcTqNut(); bcTien(0);
   const H = s => `<h2 id="m${++hinh.muc || (hinh.muc = 1)}">${esc(s)}</h2>`, fig = (src, cap, cls) => src ? `<figure><img class="${cls || "bd2"}" src="${src}" alt=""><figcaption>${esc(T("Hình {n}.", {n: ++hinh.n}))} ${esc(cap)}</figcaption></figure>` : "";
   const tab = (cap, html) => `<div class="tbl"><div class="cap">${esc(T("Bảng {n}.", {n: ++bang.n}))} ${esc(cap)}</div>${html}</div>`;
   const svg = (s, cap) => s ? `<figure>${s}<figcaption>${esc(T("Hình {n}.", {n: ++hinh.n}))} ${esc(cap)}</figcaption></figure>` : "";
   const muc = [], toc = [], them = (ten, html) => { if (!html) return; muc.push({ten, html}); };
   try {
-    bcTqTT(T("đang dựng báo cáo…"));
+    bcTqTT(T("đang dựng báo cáo…")); await gsNghi(1);
     // tóm tắt
     let tom = [];
     if (K) { tom.push(`<p class="mu">${esc(T("Vùng {v} ({ha}), ảnh {ng}, {a}–{b} theo {k}.", {v: K.ten || "", ha: vnDT(K.haVung), ng: T(GS_NG[K.ng].ten), a: K.ky[0].nhan, b: K.ky[K.ky.length - 1].nhan, k: gsKyTen(K)}))}</p>` + gsDienGiaiHTML(K, true)); }
     if (co.hq && BCT.muc.hq) { try { hqTom(); tom.push(`<p><b>${esc(T("Hồi quy chỉ số"))}:</b></p>` + gs$("hqTom").innerHTML); } catch (e) { /* bỏ */ } }
+    if (K && GS.so && Kp.length) tom.unshift(gsSoTom(GS.so));
     if (tom.length) them(T("Kết luận và khuyến nghị"), tom.join(""));
+    if (K && GS.so && Kp.length && BCT.muc.gs) them(T("Đối chiếu các nguồn ảnh"), gsSoHTML(GS.so, true, (s, cap) => svg(s, cap)));
+    bcDung(tok); bcTien(0.08);
     // vùng nghiên cứu
     if (BCT.muc.tq) { let h = "";
       const V = K ? {ten: K.ten, mp: K.mp, g: K.g} : null, g = vnG();
@@ -1233,41 +1364,44 @@ async function bcTqChay(zip) {
           `<tr><th>${T("Khung (vĩ độ, kinh độ)")}</th><td>${a[1].toFixed(5)}, ${a[0].toFixed(5)} .. ${b[1].toFixed(5)}, ${b[0].toFixed(5)}</td></tr>` +
           (g && g.dia_danh ? `<tr><th>${T("Địa danh")}</th><td>${esc(g.dia_danh)}</td></tr>` : "") + `</table>`); }
       if (K) { bcTqTT(T("đang vẽ bản đồ tổng quan…")); try { const md = gsMdDS(K).find(q => /\|\d+$/.test(q[0])); const R = await bcXbAnh("gs", md ? md[0] : null, {nen: true, dpi: 130, tieuDe: K.ten || "", phuDe: md ? md[1] : ""});
-        if (R) h += fig(bcTqAnh(R.c, 1600, true), T("Bản đồ tổng quan vùng nghiên cứu trên ảnh nền.")); } catch (e) { /* ảnh nền không cho tải chéo */ } }
+        if (R) h += fig(await bcAnh(ctx, R.c, 1600, true), T("Bản đồ tổng quan vùng nghiên cứu trên ảnh nền.")); } catch (e) { /* ảnh nền không cho tải chéo */ } }
       them(T("Vùng nghiên cứu"), h); }
     // giám sát
     if (K && BCT.muc.gs) { const csDS = K.cs.filter(c => !c.an && !(BCT.boCs || []).includes(c.id)), g0 = gsGop0(K), gT = T((GS_GOP.find(q => q[0] === g0) || [g0, g0])[1]), nhieu = K.ky.length > 16;
       let h = "";
       // bảng tổng hợp mọi chỉ số bằng lời
-      const MUC = {ro: "thay đổi rõ", dau_hieu: "có dấu hiệu", on_dinh: "ổn định", thieu: "thiếu dữ liệu"};
-      h += `<h3>${esc(T("Tổng hợp các chỉ số"))}</h3>` + tab(T("Mỗi chỉ số đo gì và thay đổi thế nào ({a} → {b}).", {a: K.dau ? K.dau.nhan : "–", b: K.cuoi ? K.cuoi.nhan : "–"}),
-        `<table><tr><th>${T("Chỉ số")}</th><th>${T("Đo gì")}</th><th>${T("Đầu")}</th><th>${T("Cuối")}</th><th>${T("Mỗi năm")}</th><th>p</th><th>${T("Đánh giá")}</th><th>${T("Ý nghĩa")}</th></tr>` +
-        csDS.map(c => { const R = K.tk[c.id], m = gsMucDo(K, R), y = gsY(c); return `<tr><td>${esc(gsTen(c))}</td><td>${esc(y[0])}</td><td class="so">${gsSo(R.dau)}</td><td class="so">${gsSo(R.cuoi)}</td>` +
-          `<td class="so">${R.sen.b === R.sen.b ? (R.sen.b > 0 ? "+" : "") + gsSo(R.sen.b) : "–"}</td><td class="so">${esc(gsPchu(R.mk.p))}</td><td>${esc(T(MUC[m.muc]))}</td><td>${m.muc === "ro" || m.muc === "dau_hieu" ? esc(y[m.huong > 0 ? 1 : 2]) : ""}</td></tr>`; }).join("") + "</table>" +
-        `<p class="mu sm">${esc(T("Đầu, cuối: trung vị vùng; chỉ số đất, thực vật, xây dựng tính trên phần đất ổn định khi vùng có mặt nước thay đổi."))}</p>`);
+      h += `<h3>${esc(T("Tổng hợp các chỉ số"))}</h3>` + tab(T("Mỗi chỉ số đo gì và thay đổi thế nào ({a} → {b}).", {a: K.dau ? K.dau.nhan : "–", b: K.cuoi ? K.cuoi.nhan : "–"}), bcBangTH(K, csDS)) +
+        `<p class="mu sm">${esc(T("Đầu, cuối: trung vị vùng; chỉ số đất, thực vật, xây dựng tính trên phần đất ổn định khi vùng có mặt nước thay đổi."))}</p>`;
       if (K.nuoc) { h += `<h3>${esc(T("Mặt nước và đường bờ"))}</h3>` + svg(gsSvgNuoc(K), T("Diện tích mặt nước theo kỳ (đã hiệu chỉnh theo độ phủ dữ liệu); vòng đỏ: kỳ bất thường không tính; vàng: trung vị năm; đường đứt: xu thế."));
-        h += fig(bcTqAnh(gsCanvas(K, "nuoc|cd|"), 1400), T("Chuyển đổi nước – đất giữa {a} và {b}: đỏ nước thành đất, xanh lơ đất thành nước, xanh đậm nước giữ nguyên.", {a: K.dau ? K.dau.nhan : "", b: K.cuoi ? K.cuoi.nhan : ""}), "bd");
-        h += fig(bcTqAnh(gsCanvas(K, "nuoc|ts|"), 1400), T("Tần suất có nước qua các kỳ (trắng: chưa từng có nước, xanh đậm: luôn có nước)."), "bd"); }
+        h += fig(await bcAnh(ctx, gsCanvas(K, "nuoc|cd|"), 1400), T("Chuyển đổi nước – đất giữa {a} và {b}: đỏ nước thành đất, xanh lơ đất thành nước, xanh đậm nước giữ nguyên.", {a: K.dau ? K.dau.nhan : "", b: K.cuoi ? K.cuoi.nhan : ""}), "bd");
+        h += fig(await bcAnh(ctx, gsCanvas(K, "nuoc|ts|"), 1400), T("Tần suất có nước qua các kỳ (trắng: chưa từng có nước, xanh đậm: luôn có nước)."), "bd"); }
       const chiTiet = BCT.chiTiet === "tat" ? csDS : csDS.filter(c => { const m = gsMucDo(K, K.tk[c.id]).muc; return m === "ro" || m === "dau_hieu"; });
       if (chiTiet.length < csDS.length) h += `<p class="mu">${esc(T("Phần chi tiết dưới đây chỉ gồm các chỉ số có thay đổi ({n}/{t}); các chỉ số ổn định xem ở bảng tổng hợp.", {n: chiTiet.length, t: csDS.length}))}</p>`;
-      for (const c of chiTiet) { bcTqTT(T("đang dựng phần {c}…", {c: gsTen(c)})); const R = K.tk[c.id];
+      let iCT = 0; for (const c of chiTiet) { bcDung(tok); bcTien(0.1 + 0.45 * iCT++ / Math.max(1, chiTiet.length)); bcTqTT(T("đang dựng phần {c}…", {c: gsTen(c)})); const R = K.tk[c.id];
         h += `<h3>${esc(gsTen(c))}</h3><p class="mu">${esc(gsY(c)[0])}. ${esc(gsXuChu(R.sen, R.mk, c.don))}${R.dat ? " " + esc(T("(trên phần đất ổn định)")) : ""}</p>`;
-        if (nhieu && K.mua) { h += fig(bcTqAnh(gsGhepCanvas(K, c.id, g0, {tw: 220, mang: gsAnhNhom(K, c.id, g0, "nam")}), 2000, true), T("{c}: ảnh trung vị từng năm (từ các {k} dùng được).", {c: gsTen(c), k: gsKyTen(K)}));
-          h += fig(bcTqAnh(gsGhepCanvas(K, c.id, g0, {tw: 160, cot: 6, mang: gsAnhNhom(K, c.id, g0, "mua")}), 2000, true), T("{c}: trung vị theo {k} qua các năm (biến động mùa).", {c: gsTen(c), k: gsKyTen(K)})); }
-        else h += fig(bcTqAnh(gsGhepCanvas(K, c.id, g0, {tw: 220}), 2000, true), T("{c}: ảnh tổng hợp {g} từng kỳ, {a}–{b}.", {c: gsTen(c), g: gT, a: K.ky[0].nhan, b: K.ky[K.ky.length - 1].nhan}));
+        if (nhieu && K.mua) { h += fig(await bcAnh(ctx, gsGhepCanvas(K, c.id, g0, {tw: 220, mang: await gsAnhNhomA(K, c.id, g0, "nam")}), 2000, true), T("{c}: ảnh trung vị từng năm (từ các {k} dùng được).", {c: gsTen(c), k: gsKyTen(K)}));
+          h += fig(await bcAnh(ctx, gsGhepCanvas(K, c.id, g0, {tw: 160, cot: 6, mang: await gsAnhNhomA(K, c.id, g0, "mua")}), 2000, true), T("{c}: trung vị theo {k} qua các năm (biến động mùa).", {c: gsTen(c), k: gsKyTen(K)})); }
+        else h += fig(await bcAnh(ctx, gsGhepCanvas(K, c.id, g0, {tw: 220}), 2000, true), T("{c}: ảnh tổng hợp {g} từng kỳ, {a}–{b}.", {c: gsTen(c), g: gT, a: K.ky[0].nhan, b: K.ky[K.ky.length - 1].nhan}));
         h += svg(gsSvgChuoi(K, c.id, "tb"), T("{c}: trung vị vùng theo kỳ, dải p10–p90; vòng đỏ: kỳ bất thường; vàng: trung vị năm; đường đứt: xu thế.", {c: gsTen(c)}));
         if (R.ha) h += svg(gsSvgChuoi(K, c.id, "ha"), T("Diện tích {t} theo kỳ (hiệu chỉnh theo độ phủ).", {t: T(c.nguong[2])}));
-        if (R.xu) h += fig(bcTqAnh(gsCanvas(K, `${c.id}|xup|`), 1400), T("{c}: điểm ảnh có xu thế tăng (xanh) hoặc giảm (đỏ) có ý nghĩa (Mann–Kendall p < 0.05).", {c: gsTen(c)}), "bd");
+        if (R.xu) h += fig(await bcAnh(ctx, gsCanvas(K, `${c.id}|xup|`), 1400), T("{c}: điểm ảnh có xu thế tăng (xanh) hoặc giảm (đỏ) có ý nghĩa (Mann–Kendall p < 0.05).", {c: gsTen(c)}), "bd");
         if (nhieu && R.nam) h += tab(T("{c}: thống kê theo năm (trung vị các {k} dùng được).", {c: gsTen(c), k: gsKyTen(K)}), `<table><tr><th>${T("Năm")}</th><th>${T("số kỳ dùng được")}</th><th>${T("trung vị")}</th><th>${T("thấp nhất")}</th><th>${T("cao nhất")}</th>${R.haNam ? `<th>${esc(T(c.nguong[2]))}</th>` : ""}</tr>` +
           R.nam.map((q, i) => `<tr><td>${q.y}</td><td class="so">${q.n}</td><td class="so">${gsSo(q.tv)}</td><td class="so">${gsSo(q.min)}</td><td class="so">${gsSo(q.max)}</td>${R.haNam ? `<td class="so">${R.haNam[i].tv === R.haNam[i].tv ? vnDT(R.haNam[i].tv) : "–"}</td>` : ""}</tr>`).join("") + "</table>");
         else h += tab(T("{c}: thống kê trong vùng theo kỳ.", {c: gsTen(c)}), `<table><tr><th>${T("Kỳ")}</th><th>${T("phủ")}</th><th>${T("TB")}</th><th>${T("trung vị")}</th><th>p10</th><th>p90</th>${R.ha ? `<th>${esc(T(c.nguong[2]))}</th>` : ""}</tr>` +
           K.ky.map((p, k) => `<tr${K.dung[k] ? "" : ' class="mu"'}><td>${esc(p.nhan)}</td><td class="so">${Math.round(K.phu[k] * 100)} %</td><td class="so">${gsSo(R.st[k].tb)}</td><td class="so">${gsSo(R.st[k].tv)}</td><td class="so">${gsSo(R.st[k].p10)}</td><td class="so">${gsSo(R.st[k].p90)}</td>${R.ha ? `<td class="so">${R.haC[k] === R.haC[k] ? vnDT(R.haC[k]) : "–"}</td>` : ""}</tr>`).join("") + "</table>"); }
       h += `<details><summary>${esc(T("Số liệu kỹ thuật"))}</summary>` + gsNhanDinh(K).map(q => (q.h ? `<h4>${esc(q.h)}</h4>` : "") + q.html).join("") + "</details>";
-      them(T("Kết quả giám sát"), h);
-      nguonDL.add(K.ng); }
+      them(Kp.length ? T("Kết quả giám sát: {ng}", {ng: gsTenNg(K.ng)}) : T("Kết quả giám sát"), h);
+      nguonDL.add(K.ng);
+      for (const K2 of Kp) { bcDung(tok); bcTqTT(T("đang dựng phần {c}…", {c: gsTenNg(K2.ng)})); await gsNghi(1);   // nguồn phụ: gọn (kết luận, bảng tổng hợp, mặt nước)
+        const cs2 = K2.cs.filter(c => !c.an && !(BCT.boCs || []).includes(c.id)); let h2 = gsDienGiaiHTML(K2, false);
+        h2 += `<h3>${esc(T("Tổng hợp các chỉ số"))}</h3>` + tab(T("{ng}: mỗi chỉ số thay đổi thế nào ({a} → {b}).", {ng: gsTenNg(K2.ng), a: K2.dau ? K2.dau.nhan : "–", b: K2.cuoi ? K2.cuoi.nhan : "–"}), bcBangTH(K2, cs2));
+        if (K2.nuoc) h2 += svg(gsSvgNuoc(K2), T("{ng}: diện tích mặt nước theo kỳ.", {ng: gsTenNg(K2.ng)}));
+        for (const c of cs2.filter(c => { const m = gsMucDo(K2, K2.tk[c.id]).muc; return m === "ro" || m === "dau_hieu"; })) h2 += svg(gsSvgChuoi(K2, c.id, "tb"), T("{ng}, {c}: trung vị vùng theo kỳ.", {ng: gsTenNg(K2.ng), c: gsTen(c)}));
+        them(T("Kết quả giám sát: {ng}", {ng: gsTenNg(K2.ng)}), h2); nguonDL.add(K2.ng); }
+      bcTien(0.58); }
     if (K && K.tinhTk && BCT.muc.tinh) { gsVeTinhKQ(); let h = gs$("gsTinhKQ").innerHTML;
-      if (K.tinh.jrc) h += fig(bcTqAnh(gsCanvas(K, "tinh|jrctr|"), 1400), T("JRC Global Surface Water: chuyển đổi mặt nước 1984–2020."), "bd");
-      if (K.tinh.io) { const ys = Object.keys(K.tinh.io).sort(); if (ys.length) { h += fig(bcTqAnh(gsCanvas(K, `tinh|io|${ys[0]}`), 900), `Esri LULC ${ys[0]}`, "bd"); if (ys.length > 1) h += fig(bcTqAnh(gsCanvas(K, `tinh|io|${ys[ys.length - 1]}`), 900), `Esri LULC ${ys[ys.length - 1]}`, "bd"); } }
+      if (K.tinh && K.tinh.jrc) h += fig(await bcAnh(ctx, gsCanvas(K, "tinh|jrctr|"), 1400), T("JRC Global Surface Water: chuyển đổi mặt nước 1984–2020."), "bd");
+      if (K.tinh && K.tinh.io) { const ys = Object.keys(K.tinh.io).sort(); if (ys.length) { h += fig(await bcAnh(ctx, gsCanvas(K, `tinh|io|${ys[0]}`), 900), `Esri LULC ${ys[0]}`, "bd"); if (ys.length > 1) h += fig(await bcAnh(ctx, gsCanvas(K, `tinh|io|${ys[ys.length - 1]}`), 900), `Esri LULC ${ys[ys.length - 1]}`, "bd"); } }
       them(T("Đối chiếu bộ dữ liệu toàn cầu"), h); }
     // hồi quy
     if (co.hq && BCT.muc.hq) { bcTqTT(T("đang dựng phần hồi quy…")); try { hqTom(); hqBang(); hqBieuDo(); } catch (e) { /* bỏ */ }
@@ -1276,7 +1410,7 @@ async function bcTqChay(zip) {
         const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.font = "12px sans-serif"; x.textAlign = "center"; x.fillStyle = "#1d2939";
         cap.forEach((ky, k) => { const X0 = 8 + (k % cot) * (tw + 8), Y0 = 4 + ((k / cot) | 0) * (th + 24); x.fillText(`${ky.a}–${ky.b}`, X0 + tw / 2, Y0 + 13); const cv = hqCanvas(HK, ky, "lop"); if (cv) { x.imageSmoothingEnabled = false; x.drawImage(cv, X0, Y0 + 18, tw, th); } x.strokeStyle = "#98a2b3"; x.strokeRect(X0 + 0.5, Y0 + 18.5, tw - 1, th - 1); });
         let lx = 8; [1, 2, 3, 4, 5].forEach(k2 => { x.fillStyle = HQ_MAU[k2]; x.fillRect(lx, c.height - 18, 12, 12); x.fillStyle = "#1d2939"; x.textAlign = "left"; const t2 = T(HQ_TEN[k2]); x.fillText(t2, lx + 16, c.height - 8); lx += 26 + x.measureText(t2).width; });
-        h += fig(bcTqAnh(c, 2000), T("Cấp biến động {c} theo từng cặp năm liền kề (hồi quy bước năm).", {c: HK.cs.ten})); }
+        h += fig(await bcAnh(ctx, c, 2000), T("Cấp biến động {c} theo từng cặp năm liền kề (hồi quy bước năm).", {c: HK.cs.ten})); }
       h += `<div>${bcSach(gs$("hqBang"))}</div><div>${bcSach(gs$("hqBD"))}</div>`;
       them(T("Hồi quy chỉ số theo ảnh đa thời gian"), h); nguonDL.add(HK.ng === "ls" ? "ls" : "s2"); }
     // phân loại, thay đổi, lớp phủ: lấy phần của báo cáo HTML từng bảng
@@ -1286,7 +1420,7 @@ async function bcTqChay(zip) {
         them(c.td, (c.ts && c.ts.length ? tab(T("Thông số"), "<table>" + c.ts.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("") + "</table>") : "") + c.phan.filter(q => q && q.html).map(q => `<h3>${esc(q.h)}</h3>${q.html}`).join("")); } }
     // dữ liệu, phương pháp, phụ lục
     if (BCT.muc.pl) { let h = "";
-      if (K) { h += `<h3>${esc(T("Dữ liệu"))}</h3><p>${esc(T(GS_NG[K.ng].ten))}; ${T("kỳ: {k}; tháng {a}–{b}; mây cảnh ≤ {m} %; tối đa {t} cảnh mỗi kỳ (chia đều theo tháng); lưới {r} m (EPSG:3857, diện tích tính theo vĩ độ).", {k: gsKyTen(K), a: K.o.t1, b: K.o.t2, m: K.o.may, t: K.o.toiDa, r: K.res.toFixed(0)})}</p>`;
+      if (K) { h += `<h3>${esc(T("Dữ liệu"))}</h3>` + [K].concat(Kp).map(Kx => `<p>${esc(T(GS_NG[Kx.ng].ten))}; ${T("kỳ: {k}; tháng {a}–{b}; mây cảnh ≤ {m} %; tối đa {t} cảnh mỗi kỳ (chia đều theo tháng); lưới {r} m (EPSG:3857, diện tích tính theo vĩ độ).", {k: gsKyTen(Kx), a: Kx.o.t1, b: Kx.o.t2, m: Kx.o.may, t: Kx.o.toiDa, r: Kx.res.toFixed(0)})}${Kx.ky.length ? ` (${esc(Kx.ky[0].nhan)}–${esc(Kx.ky[Kx.ky.length - 1].nhan)})` : ""}</p>`).join("");
         h += `<h3>${esc(T("Phương pháp"))}</h3><p>${esc(T("Che mây theo băng chất lượng của từng nguồn (SCL Sentinel-2, QA_PIXEL Landsat, Fmask HLS, trạng thái MODIS, độ tin cậy MOD13Q1, QC MOD11A2). Mỗi kỳ: {c}; phép tổng hợp: {g}. Chỉ số chất lượng nước chỉ tính trên điểm ảnh là nước của kỳ đó. Xu thế: độ dốc Theil–Sen, ý nghĩa: Mann–Kendall hai phía, cho trung bình vùng và cho từng điểm ảnh.",
           {c: T(K.o.cach === "bang" ? "tổng hợp từng băng rồi tính chỉ số" : "tính chỉ số từng lần chụp rồi tổng hợp"), g: K.o.gop.map(g => T((GS_GOP.find(q => q[0] === g) || [g, g])[1])).join(", ")}))}</p>`;
         h += tab(T("Các chỉ số dùng trong báo cáo."), `<table><tr><th>${T("Chỉ số")}</th><th>${T("Công thức (tên băng Sentinel-2)")}</th><th>${T("Ngưỡng")}</th></tr>` +
@@ -1302,20 +1436,31 @@ async function bcTqChay(zip) {
         `<li>${esc(T("Ranh giới hành chính, địa danh: © OpenStreetMap contributors (ODbL)"))}</li></ul>`;
       them(T("Dữ liệu, phương pháp và phụ lục"), h); }
     if (!muc.length) throw new Error(T("chưa có kết quả nào để đưa vào báo cáo"));
-    const tieu = BCT.tieu || gs$("bctTieu").dataset.mac || T("Báo cáo tổng hợp"), html = bcTqHTML(tieu, BCT.tacGia || gs$("bctTG").dataset.mac || "", muc, hinh, bang), goc = ("bao_cao_" + [tieu || "tong_hop", stamp()].map(tenTep313).filter(Boolean).join("_")).slice(0, 150);
-    if (!zip) { download(goc + ".html", html, "text/html"); bcTqTT(T("đã tạo {f}.html: {m} mục, {h} hình, {b} bảng", {f: goc, m: muc.length, h: hinh.n, b: bang.n})); return {html}; }
-    tep.push({ten: goc + ".html", du: html});
+    bcDung(tok); bcTien(0.6); bcTqTT(T("đang ghép báo cáo…"));
+    const tieu = BCT.tieu || gs$("bctTieu").dataset.mac || T("Báo cáo tổng hợp"), goc = ("bao_cao_" + [tieu || "tong_hop", stamp()].map(tenTep313).filter(Boolean).join("_")).slice(0, 150);
+    const G = await bcGhep(ctx, bcTqHTML(tieu, BCT.tacGia || gs$("bctTG").dataset.mac || "", muc, hinh, bang), tachAnh);
+    const kq = {get html() { return G.parts.join(""); }};
+    if (!zip) { v28Tai(goc + ".html", new Blob(G.parts, {type: "text/html"}), "text/html");
+      bcTqTT(T("đã tạo {f}.html: {m} mục, {h} hình, {b} bảng", {f: goc, m: muc.length, h: hinh.n, b: bang.n}) + " · " + bcMB(G.byte)); bcTien(1); return kq; }
+    tep.push({ten: goc + ".html", du: new Blob(G.parts, {type: "text/html"})}); G.tep.forEach(f => tep.push(f));
+    const KsT = [K].concat(Kp).filter(Boolean), thuMuc = Kx => (KsT.length > 1 ? tenTep313(Kx.ng) + "/" : "");
     if (K && BCT.csv) { const cu = download; let csv = null; download = (ten, du) => { csv = {ten, du}; }; try { gsCSV(); } finally { download = cu; } if (csv) tep.push({ten: "so_lieu/" + csv.ten, du: csv.du}); }
-    if (K && BCT.tif) { K.cs.filter(c => !c.an).forEach(c => { const A = K.anh[c.id][gsGop0(K)]; tep.push({ten: `geotiff/${tenTep313(c.id)}_${gsGop0(K)}_moi_ky.tif`, du: new Uint8Array(XH.tifGhi({w: K.g.w, h: K.g.h, bands: A, x0: K.g.x0, y1: K.g.y1, res: K.g.res, epsg: 3857, nodata: NaN}))});
-        const R = K.tk[c.id]; if (R.xu) tep.push({ten: `geotiff/${tenTep313(c.id)}_xu_the_sen_p.tif`, du: new Uint8Array(XH.tifGhi({w: K.g.w, h: K.g.h, bands: [R.xu.b, R.xu.p], x0: K.g.x0, y1: K.g.y1, res: K.g.res, epsg: 3857, nodata: NaN}))}); });
-      if (K.nuoc) tep.push({ten: "geotiff/tan_suat_nuoc.tif", du: new Uint8Array(XH.tifGhi({w: K.g.w, h: K.g.h, bands: [K.nuoc.ts], x0: K.g.x0, y1: K.g.y1, res: K.g.res, epsg: 3857, nodata: NaN}))}); }
+    if (K && BCT.tif) { bcTqTT(T("đang ghi GeoTIFF…"));
+      const tif = async (ten, Kx, bands) => { bcDung(tok); await bcTepThem(tep, ten, new Uint8Array(XH.tifGhi({w: Kx.g.w, h: Kx.g.h, bands, x0: Kx.g.x0, y1: Kx.g.y1, res: Kx.g.res, epsg: 3857, nodata: NaN}))); };
+      for (const Kx of KsT) { for (const c of Kx.cs.filter(c => !c.an)) { await tif(`geotiff/${thuMuc(Kx)}${tenTep313(c.id)}_${gsGop0(Kx)}_moi_ky.tif`, Kx, Kx.anh[c.id][gsGop0(Kx)]);
+          const R = Kx.tk[c.id]; if (R.xu) await tif(`geotiff/${thuMuc(Kx)}${tenTep313(c.id)}_xu_the_sen_p.tif`, Kx, [R.xu.b, R.xu.p]); }
+        if (Kx.nuoc) await tif(`geotiff/${thuMuc(Kx)}tan_suat_nuoc.tif`, Kx, [Kx.nuoc.ts]); } }
+    bcTien(0.68);
     if (K && BCT.anhIn) { const ds = gsMdDS(K).filter(q => /\|\d+$/.test(q[0]) && !(BCT.boCs || []).includes(q[2]) && q[0].split("|")[1] === gsGop0(K)).concat(gsMdDS(K).filter(q => /\|(xup|cd|ts)\|/.test(q[0])));
-      let i = 0, loiIn = 0; for (const [md, lab] of ds) { bcTqTT(T("bản đồ in {i}/{n}: {t}", {i: ++i, n: ds.length, t: lab}));
-        try { const R = await bcXbAnh("gs", md, {dpi: BCT.dpi, tieuDe: lab, cgSo: gsDem(K, md) ? "ha_pct" : "khong", dd: "png"}); if (R) { const f = await xbTep(R, Object.assign({}, XB_MAC, {dd: "png", dpi: BCT.dpi, wf: true}), "ban_do/" + tenTep313(lab).slice(0, 120), false); f.forEach(x => tep.push({ten: x.ten, du: x.du})); } }
-        catch (e) { loiIn++; BCT.loiIn = String(e && e.message || e); } } if (loiIn) tep.push({ten: "ban_do/_loi.txt", du: `${loiIn}: ${BCT.loiIn}`}); }
-    const du = XH.zip(tep.map(f => ({ten: f.ten, du: f.du}))); v28Tai(goc + ".zip", du, "application/zip");
-    bcTqTT(T("đã tạo {f}.zip: báo cáo và {n} tệp", {f: goc, n: tep.length - 1})); return {html, tep: tep.map(f => f.ten)};
-  } catch (e) { bcTqTT(T("lỗi: ") + (e.message || e)); return null; }
+      let i = 0, loiIn = 0; for (const [md, lab] of ds) { bcDung(tok); bcTien(0.68 + 0.22 * i / Math.max(1, ds.length)); bcTqTT(T("bản đồ in {i}/{n}: {t}", {i: ++i, n: ds.length, t: lab}));
+        try { const R = await bcXbAnh("gs", md, {dpi: BCT.dpi, tieuDe: lab, cgSo: gsDem(K, md) ? "ha_pct" : "khong", dd: "png"}); if (R) { const f = await xbTep(R, Object.assign({}, XB_MAC, {dd: "png", dpi: BCT.dpi, wf: true}), "ban_do/" + tenTep313(lab).slice(0, 120), false); for (const x of f) await bcTepThem(tep, x.ten, x.du); } }
+        catch (e) { if (e && e.dung) throw e; loiIn++; BCT.loiIn = String(e && e.message || e); } await gsNghi(1); } if (loiIn) tep.push({ten: "ban_do/_loi.txt", du: `${loiIn}: ${BCT.loiIn}`}); }
+    bcTien(0.9); bcTqTT(T("đang đóng gói ZIP…"));
+    const du = await XH.zipAsync(tep, {dung: () => tok !== BCX.tok, tien: (i, n, b) => { bcTien(0.9 + 0.1 * i / n); bcTqTT(T("đang đóng gói ZIP: {i}/{n} tệp, {m}", {i, n, m: bcMB(b)})); }});
+    v28Tai(goc + ".zip", du, "application/zip"); bcTien(1);
+    bcTqTT(T("đã tạo {f}.zip: báo cáo và {n} tệp", {f: goc, n: tep.length - 1}) + " · " + bcMB(du.size)); return Object.assign(kq, {tep: tep.map(f => f.ten)});
+  } catch (e) { if (e && e.dung) bcTqTT(T("đã dừng tạo báo cáo")); else bcTqTT(T("lỗi: ") + (e.message || e)); return null; }
+  finally { if (tok === BCX.tok) { BCX.chay = false; bcTqNut(); bcTien(null); } }
 }
 function bcTqHTML(tieu, tacGia, muc, hinh, bang) {
   const css = `body{font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#1d2939;max-width:1100px;margin:24px auto;padding:0 18px;background:#fff}

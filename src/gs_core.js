@@ -61,10 +61,10 @@ var GSC = (function () {
     return {S: S, Z: Z, p: varS > 0 ? 2 * chuan(Math.abs(Z)) : NaN, tau: S / (n * (n - 1) / 2), n: n, varS: varS};
   }
   /* xu thế từng điểm ảnh qua các kỳ: x (năm giữa kỳ), cot[k] Float32Array(N). -> {b: Sen/năm, p: Mann–Kendall, n} */
-  function xuTheDiem(x, cot, m) {
-    var K = cot.length, N = cot[0].length, b = new Float32Array(N).fill(NaN), p = new Float32Array(N).fill(NaN), nn = new Uint8Array(N);
+  function xuTheDiem(x, cot, m, i0, i1, out) {          // bản 3.21.3: i0, i1, out để tính từng khúc (nhường luồng cho trình duyệt)
+    var K = cot.length, N = cot[0].length, b = out ? out.b : new Float32Array(N).fill(NaN), p = out ? out.p : new Float32Array(N).fill(NaN), nn = out ? out.n : new Uint8Array(N);
     var xx = new Float64Array(K), yy = new Float64Array(K), s = new Float64Array(K * (K - 1) / 2);
-    for (var i = 0; i < N; i++) {
+    for (var i = i0 || 0, ie = i1 == null ? N : i1; i < ie; i++) {
       if (m && !m[i]) continue; var n = 0, k;
       for (k = 0; k < K; k++) { var v = cot[k][i]; if (v === v) { xx[n] = x[k]; yy[n] = v; n++; } }
       nn[i] = n; if (n < 3) continue;
@@ -110,11 +110,11 @@ var GSC = (function () {
     s.sort(function (u, v) { return u - v; }); xs.sort(function (u, v) { return u - v; }); ys.sort(function (u, v) { return u - v; });
     var b = phanVi(s, s.length, 0.5); return {b: b, a: phanVi(ys, ys.length, 0.5) - b * phanVi(xs, xs.length, 0.5), n: xs.length};
   }
-  function xuTheDiemMua(x, cot, m, mua) {               // như xuTheDiem nhưng theo mùa (không hiệu chỉnh trùng hạng cho nhanh)
-    var K = cot.length, N = cot[0].length, b = new Float32Array(N).fill(NaN), p = new Float32Array(N).fill(NaN), nn = new Uint8Array(N);
+  function xuTheDiemMua(x, cot, m, mua, i0, i1, out) {  // như xuTheDiem nhưng theo mùa (không hiệu chỉnh trùng hạng cho nhanh)
+    var K = cot.length, N = cot[0].length, b = out ? out.b : new Float32Array(N).fill(NaN), p = out ? out.p : new Float32Array(N).fill(NaN), nn = out ? out.n : new Uint8Array(N);
     var ds = {}; for (var k = 0; k < K; k++) (ds[mua[k]] = ds[mua[k]] || []).push(k);
     var mk = Object.keys(ds).map(function (q) { return ds[q]; }).filter(function (a) { return a.length > 1; }), sl = [];
-    for (var i = 0; i < N; i++) {
+    for (var i = i0 || 0, ie = i1 == null ? N : i1; i < ie; i++) {
       if (m && !m[i]) continue; var S = 0, varS = 0, c = 0, tong = 0; sl.length = 0;
       for (var g = 0; g < mk.length; g++) { var ks = mk[g], v = [], xx = [];
         for (var t = 0; t < ks.length; t++) { var y = cot[ks[t]][i]; if (y === y) { v.push(y); xx.push(x[ks[t]]); } }

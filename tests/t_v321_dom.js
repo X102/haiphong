@@ -89,9 +89,9 @@ const VIET = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếề
   ok(kyQ.length === 4 && /2020Q2=2020-04-01T00:00:00Z\/2020-06-30T23:59:59Z/.test(kyQ[1]) && /^2020-11-01/.test(kyM.dt) && /2021-03-31/.test(kyM.dt) && gan(kyM.x, 2021 + 1 / 24, 1e-9) && kyT.join() === "2020-06,2020-07,2020-08",
      `kỳ: quý (${kyQ[1]}), mùa vắt năm (tháng 11–3: ${kyM.dt}), tháng (${kyT.join(", ")})`);
   // phép tổng hợp: chỉ số từng lần chụp rồi gộp, hay gộp từng băng rồi tính chỉ số
-  const th = E(`(() => { const c = [gsCsBien("NDVI", "s2")], nb = GS_NG.s2.bang.length, iB4 = GS_NG.s2.bang.indexOf("B4"), iB8 = GS_NG.s2.bang.indexOf("B8");
+  const th = await E(`(async () => { const c = [gsCsBien("NDVI", "s2")], nb = GS_NG.s2.bang.length, iB4 = GS_NG.s2.bang.indexOf("B4"), iB8 = GS_NG.s2.bang.indexOf("B8");
     const B = Array.from({length: nb}, () => new Float32Array(3).fill(0.1)); B[iB4].set([0.05, 0.10, 0.02]); B[iB8].set([0.20, 0.30, 0.40]);
-    const KQ = {B, D: 3}, a = gsTongHop(KQ, {N: 1, bang: GS_NG.s2.bang, o: {gop: ["tv"], cach: "cs"}, vung: null}, c).NDVI.tv[0], b = gsTongHop(KQ, {N: 1, bang: GS_NG.s2.bang, o: {gop: ["tv"], cach: "bang"}, vung: null}, c).NDVI.tv[0];
+    const KQ = {B, D: 3}, a = (await gsTongHop(KQ, {N: 1, bang: GS_NG.s2.bang, o: {gop: ["tv"], cach: "cs"}, vung: null}, c)).NDVI.tv[0], b = (await gsTongHop(KQ, {N: 1, bang: GS_NG.s2.bang, o: {gop: ["tv"], cach: "bang"}, vung: null}, c)).NDVI.tv[0];
     const nd = [0, 1, 2].map(d => (B[iB8][d] - B[iB4][d]) / (B[iB8][d] + B[iB4][d])).sort((p, q) => p - q); return {a, b, ka: nd[1], kb: (0.30 - 0.05) / (0.30 + 0.05)}; })()`);
   ok(gan(th.a, th.ka, 1e-6) && gan(th.b, th.kb, 1e-6) && Math.abs(th.a - th.b) > 0.01, `trung vị NDVI các lần chụp = ${th.a.toFixed(4)}; NDVI của băng trung vị = ${th.b.toFixed(4)}`);
 
@@ -117,7 +117,7 @@ const VIET = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếề
   ["tv", "tb", "max"].forEach(g => tich(`#gsGop input[value="${g}"]`, true)); ["min", "p10", "p90", "std", "n"].forEach(g => tich(`#gsGop input[value="${g}"]`, false));
   E(`document.querySelectorAll("#gsCS input").forEach(i => { i.checked = ["NDVI", "MNDWI", "NDTI", "NDBI"].includes(i.value); })`); E(`document.querySelectorAll("#gsTinh input").forEach(i => { i.checked = false; })`);
   tich('#gsCS input[value="NDVI"]', true);
-  ok(/^5 kỳ × tối đa 24 cảnh; 4 chỉ số; lưới \d+ × \d+, \d+ m; bộ nhớ một kỳ ~\d+ MB$/.test($("gsUoc").textContent) && E("GS.o.gop").join() === "tv,tb,max", "ước lượng: " + $("gsUoc").textContent);
+  ok(/^5 kỳ × tối đa 24 cảnh; 4 chỉ số; lưới \d+ × \d+, \d+ m; bộ nhớ một kỳ ~\d+ MB( · kết quả ~\d+ MB)?$/.test($("gsUoc").textContent) && E("GS.o.gop").join() === "tv,tb,max", "ước lượng: " + $("gsUoc").textContent);
   $("gsChay").click(); await until(() => /^xong|lỗi/.test($("gsTT").textContent), 120000, "giám sát S2");
   ok(/^xong: 5 kỳ, 4 chỉ số, 15 cảnh dùng được$/.test($("gsTT").textContent), "trạng thái: " + $("gsTT").textContent);
   const K1 = E(`(() => { const K = GS.kq; return {ky: K.ky.map(p => p.k).join(), cs: K.cs.map(c => c.id + (c.an ? "*" : "")).join(), w: K.g.w, h: K.g.h, nV: K.nV, st: K.st.map(s => [s.tim, s.dung])}; })()`);

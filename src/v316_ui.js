@@ -269,7 +269,7 @@ xbChay = async function (xem) {
       if (xem) { xemCanvas(R); tt(T("xem trước: {n} năm, {c} cột × {h} hàng ({t})", {n: ys.length, c: R.cot, h: R.hang, t: R.tl || "-"}) + ghiThieu(R.thieu)); return R; }
       const goc = xbTenTep(o), tep = await xbTep(R, o, goc, false);
       if (o0.wf && R.B) tep.push({ten: goc + "_bang_dien_tich.csv", du: xbBangCSV(R.B)});
-      let ten, du, kieu; if (tep.length === 1) ({ten, du, kieu} = tep[0]); else { du = XH.zip(tep.map(f => ({ten: f.ten, du: f.du}))); ten = goc + ".zip"; kieu = "application/zip"; }
+      let ten, du, kieu; if (tep.length === 1) ({ten, du, kieu} = tep[0]); else { du = await XH.zipAsync(tep); ten = goc + ".zip"; kieu = "application/zip"; }
       v28Tai(ten, du, kieu);
       tt(T("đã xuất {f}: {n} năm trong một ảnh, {w} × {h} điểm ảnh, {d} dpi", {f: ten, n: ys.length, w: R.W, h: R.H, d: o.dpi}) + (o0.dd === "tif" ? " " + T("Bản đồ ghép không xuất GeoTIFF: đã xuất PNG.") : "") + ghiThieu(R.thieu));
       return {ten, du, R};
@@ -295,7 +295,7 @@ xbChay = async function (xem) {
     const goc = xbTenTep(oz);
     if (coBang && bang.ys.length) { bang.hang.forEach(h => { for (let t = 0; t < bang.ys.length; t++) h.ha[t] = h.ha[t] || 0; }); bang.hang = bang.hang.filter(h => h.ha.some(v => v > 0));
       tep.push({ten: goc + "_bang_dien_tich.csv", du: xbBangCSV(bang)}); }
-    const du = XH.zip(tep.map(f => ({ten: f.ten, du: f.du}))), ten = goc + ".zip";
+    const du = await XH.zipAsync(tep), ten = goc + ".zip";   // bản 3.21.3: đóng gói không chặn luồng
     v28Tai(ten, du, "application/zip");
     tt(T(L.doiS ? "đã xuất {f}: {n} kỳ, {k} tệp" : "đã xuất {f}: {n} năm, {k} tệp", {f: ten, n: ys.length, k: tep.length}) + (R0 ? `, ${R0.W} × ${R0.H} ${T("điểm ảnh")}` : "") + ghiThieu([...thieu]));
     return {ten, du, tep: tep.map(f => f.ten), bang};

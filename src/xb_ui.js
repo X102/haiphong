@@ -596,7 +596,7 @@ async function xbChay(xem) {
     const tep = await xbTep(R, o, goc, geoTif);
     let ten, du, kieu;
     if (tep.length === 1) ({ten, du, kieu} = tep[0]);
-    else { du = XH.zip(tep.map(f => ({ten: f.ten, du: f.du}))); ten = goc + ".zip"; kieu = "application/zip"; }
+    else { du = await XH.zipAsync(tep); ten = goc + ".zip"; kieu = "application/zip"; }
     v28Tai(ten, du, kieu);
     tt(T("đã xuất {f}: {w} × {h} điểm ảnh, {d} dpi, {cw} × {ch} cm", {f: ten, w: R.W, h: R.H, d: o.dpi, cw: o.w, ch: o.h}) + ghi);
     return {ten, du, R};
