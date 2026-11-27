@@ -632,11 +632,14 @@ async function shLuuKhoa(k, cach) {
 async function shToken() {
   if (SH.tok && SH.het > Date.now() + 60000) return SH.tok;
   const k = await shKhoa(); if (!k || !k.id || !k.bm) throw new Error(T("chưa có khoá Copernicus Data Space: bấm «Khoá Copernicus» trong bảng Giám sát"));
-  const r = await hcFetch(SH.TOKEN, {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"}, body: `grant_type=client_credentials&client_id=${encodeURIComponent(k.id)}&client_secret=${encodeURIComponent(k.bm)}`}, 30000);
+  let r; try { r = await hcFetch(SH.TOKEN, {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"}, body: `grant_type=client_credentials&client_id=${encodeURIComponent(k.id)}&client_secret=${encodeURIComponent(k.bm)}`}, 30000); }
+  catch (e) { throw new Error(shLoiCors()); }   // máy chủ không gửi Access-Control-Allow-Origin: client chưa bật tuỳ chọn ứng dụng một trang (SPA) cho miền này
   let j = {}; try { j = await r.json(); } catch (e) { /* bỏ */ }
   if (!r.ok || !j.access_token) throw new Error(T("Copernicus từ chối khoá: {e}", {e: j.error_description || j.error || r.status}));
   SH.tok = j.access_token; SH.het = Date.now() + (+j.expires_in || 600) * 1000; return SH.tok;
 }
+function shMien() { return location.origin && location.origin !== "null" ? location.origin : T("tệp mở từ máy (cần «Allow all domains»)"); }
+function shLoiCors() { return T("Copernicus chặn trình duyệt xin mã truy cập (CORS): OAuth client phải được tạo với tuỳ chọn «Single-page application (SPA)» và cho phép miền {o} (hoặc «Allow all domains»). Client tạo theo kiểu thường chỉ dùng được từ máy chủ. Hãy tạo client mới theo bước 2 trong hộp Khoá Copernicus rồi nhập lại.", {o: shMien()}); }
 function shScript(g) {                                    // evalscript: trung vị các lần chụp trong kỳ cho từng băng, kèm số lần có dữ liệu
   return `//VERSION=3
 function setup(){return {input:[{bands:${JSON.stringify(g.bands.concat(["dataMask"]))}}],output:{bands:${g.bands.length + 1},sampleType:"FLOAT32"},mosaicking:"ORBIT"};}
@@ -702,7 +705,10 @@ gsDocKy = async function (P, X, iKy, soKy) {               // nguồn Sentinel H
 function shChu() {
   const d = gs$("dlgSH"); if (!d) return; const t = (k, s) => d.querySelectorAll(`[data-t="${k}"]`).forEach(e => { e.textContent = s; });
   t("tieu", T("Khoá Copernicus Data Space (Sentinel-3, Sentinel-5P)")); t("gt", T("Sentinel-3 OLCI và Sentinel-5P được đọc qua Sentinel Hub của Copernicus Data Space Ecosystem. Tài khoản miễn phí có hạn mức khoảng 10 000 đơn vị xử lý và 10 000 yêu cầu mỗi tháng; mỗi kỳ, mỗi nhóm chỉ số là một yêu cầu."));
-  gs$("shHD").innerHTML = [T("Đăng ký tài khoản miễn phí tại dataspace.copernicus.eu."), T("Mở dashboard Sentinel Hub (shapps.dataspace.copernicus.eu/dashboard), mục User settings → OAuth clients → Create."), T("Chép client_id và client_secret (secret chỉ hiện một lần) vào hai ô dưới đây, bấm Kiểm tra rồi Lưu.")].map(s => `<li>${esc(s)}</li>`).join("");
+  gs$("shHD").innerHTML = [esc(T("Đăng ký tài khoản miễn phí tại dataspace.copernicus.eu.")),
+    esc(T("Mở dashboard Sentinel Hub (shapps.dataspace.copernicus.eu/dashboard), mục User settings → OAuth clients → Create: đặt tên, chọn thời hạn.")),
+    `<b>${esc(T("Bắt buộc: tích «Single-page application (SPA)», rồi chọn «Allow all domains» hoặc thêm miền {o}; tích xác nhận rủi ro, bấm Create.", {o: shMien()}))}</b> ${esc(T("Client không bật SPA sẽ bị trình duyệt chặn (lỗi Failed to fetch, CORS)."))}`,
+    esc(T("Chép client_id và client_secret (secret chỉ hiện một lần) vào hai ô dưới đây, bấm Kiểm tra rồi Lưu."))].map(s => `<li>${s}</li>`).join("");
   t("may", T("lưu mã hoá trên trình duyệt này")); t("phien", T("chỉ đến khi đóng thẻ"));
   gs$("shThu").textContent = T("Kiểm tra"); gs$("shXoa").textContent = T("Xoá khoá"); gs$("shLuuB").textContent = T("Lưu"); gs$("shDong").textContent = T("Đóng");
 }

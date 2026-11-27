@@ -136,6 +136,11 @@ const VIET = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếề
         return {ok: true, status: 200, arrayBuffer: async () => buf}; }
       return F3(u, o); }; })(); 0`);
   E(`$("shKhoaB").click()`); await sleep(20);
+  E(`window._f4 = window.fetch; window.fetch = async (u, o) => { if (/identity\\.dataspace/.test(String(u))) throw new TypeError("Failed to fetch"); return _f4(u, o); }`);
+  $("shId").value = "id-cu"; $("shBm").value = "bm-cu"; $("shThu").click(); await until(() => /lỗi/.test($("shKQ").textContent), 5000, "CORS");
+  ok(/Single-page application \(SPA\)/.test($("shKQ").textContent) && /Allow all domains/.test($("shKQ").textContent) && /Single-page application/.test($("shHD").textContent),
+     "client không bật SPA (trình duyệt chặn CORS): báo rõ phải tạo OAuth client kiểu Single-page application, cho phép miền; bước hướng dẫn ghi bắt buộc");
+  E("window.fetch = _f4");
   $("shId").value = "id-thu"; $("shBm").value = "bi-mat"; E(`document.querySelector('input[name="shLuu"][value="phien"]').checked = true`); $("shThu").click(); await until(() => /khoá hợp lệ|lỗi/.test($("shKQ").textContent), 5000, "kiểm tra khoá");
   ok(/khoá hợp lệ: Copernicus cấp mã truy cập \(hết hạn sau 10 phút\)/.test($("shKQ").textContent), "hộp khoá Copernicus: Kiểm tra lấy token: " + $("shKQ").textContent);
   $("shLuuB").click(); await sleep(30); E(`$("dlgSH").close()`);
