@@ -17,9 +17,15 @@ function tdKQ(lat, lon, kieu, ghi, mo) {
   return {lat, lon, kieu, ghi: ghi || "", mo: !!mo};
 }
 function tdSoLon(s) { return (String(s).match(/-?\d+(?:[.,]\d+)?/g) || []).map(x => +x.replace(",", ".")); }
+/* bản 3.22.1: dọn chữ chép từ trang web, PDF, Word, bảng tính: bỏ ký tự vô hình (đánh dấu hướng chữ, khoảng trắng không rộng),
+   khoảng trắng lạ và xuống dòng thành một dấu cách, dấu trừ toán học thành dấu trừ thường */
+function tdSach(s) {
+  return String(s == null ? "" : s).normalize("NFC").replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, "")
+    .replace(/[\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/g, " ").replace(/[\u2212\uFE63\uFF0D]/g, "-").trim();
+}
 /* -> {lat, lon, kieu, ghi, mo} ; null: không giống toạ độ (để ô tìm tìm theo tên) ; ném lỗi: giống toạ độ nhưng sai */
 function tdDoc(s0) {
-  const s = String(s0 || "").trim(); if (!s) return null;
+  const s = tdSach(s0); if (!s) return null;
   let m;
   // đường dẫn bản đồ
   if (/^https?:\/\//i.test(s) || /google\.[a-z.]+\/maps|openstreetmap|yandex|2gis/i.test(s)) {
@@ -63,16 +69,20 @@ function tdDoc(s0) {
 }
 function tdDo(s0) {                                     // độ thập phân, độ-phút, độ-phút-giây
   const BAC = "↑", NAM = "↓", DONG = "→", TAY = "←";
-  let s = " " + s0.replace(/[″“”]|''/g, '"').replace(/[′’‘`´]/g, "'").replace(/[º˚]/g, "°") + " ";
+  // dấu độ, phút, giây viết bằng nhiều ký tự trông giống nhau (ʹ ʺ ˝ là "chữ bổ trợ" Unicode, trước đây bị coi là chữ nên không nhận ra toạ độ)
+  let s = " " + tdSach(s0).replace(/[″‶ʺ˝“”„‟〃＂״ˮ]|[′'’ʹ]{2}/g, '"').replace(/[′‵’‘‛`´ʹʼˈˊꞌ＇׳᾿]/g, "'").replace(/[º˚ᵒ∘◦⁰]/g, "°") + " ";
+  s = s.replace(/(\d+(?:[.,]\d+)?)\s*d\s*(\d+(?:[.,]\d+)?)\s*m(?:\s*(\d+(?:[.,]\d+)?)\s*s)?(?![a-z])/gi, (a, d, m, x) => `${d}°${m}'` + (x ? `${x}"` : ""));   // 44d18m15s
   const nLat = s.search(/lat|vĩ\s*độ|vi\s*do|широт/i), nLon = s.search(/lon|lng|kinh\s*độ|kinh\s*do|долгот/i);
-  s = s.replace(/lat(?:itude)?|lon(?:gitude)?|lng|vĩ\s*độ|vi\s*do|kinh\s*độ|kinh\s*do|широта|долгота|[:=]/gi, " ");
+  s = s.replace(/lat(?:itude)?|lon(?:gitude)?|lng|vĩ\s*độ|vi\s*do|kinh\s*độ|kinh\s*do|широт[аыеу]?|долгот[аыеу]?|[:=]/gi, " ");
   s = s.replace(/с\.?\s*ш\.?/gi, BAC).replace(/ю\.?\s*ш\.?/gi, NAM).replace(/в\.?\s*д\.?/gi, DONG).replace(/з\.?\s*д\.?/gi, TAY);
+  s = s.replace(/(^|[^а-яё])(?:север[а-яё]*|с)(?![а-яё])/gi, "$1" + BAC).replace(/(^|[^а-яё])(?:юж[а-яё]*|юг|ю)(?![а-яё])/gi, "$1" + NAM)   // tiếng Nga: С Ю В З đứng riêng (Google Earth giao diện Nga), «северной», «восточной»
+    .replace(/(^|[^а-яё])(?:восто[а-яё]*|в)(?![а-яё])/gi, "$1" + DONG).replace(/(^|[^а-яё])(?:запад[а-яё]*|з)(?![а-яё])/gi, "$1" + TAY);
   s = s.replace(/(^|[^a-zà-ỹ])bắc(?![a-zà-ỹ])/gi, "$1" + BAC).replace(/(^|[^a-zà-ỹ])nam(?![a-zà-ỹ])/gi, "$1" + NAM).replace(/(^|[^a-zà-ỹ])đông(?![a-zà-ỹ])/gi, "$1" + DONG).replace(/(^|[^a-zà-ỹ])tây(?![a-zà-ỹ])/gi, "$1" + TAY);
   s = s.replace(/(^|[^a-zà-ỹ])north(?![a-z])/gi, "$1" + BAC).replace(/(^|[^a-zà-ỹ])south(?![a-z])/gi, "$1" + NAM).replace(/(^|[^a-zà-ỹ])east(?![a-z])/gi, "$1" + DONG).replace(/(^|[^a-zà-ỹ])west(?![a-z])/gi, "$1" + TAY);
   const VN = /(^|[\d°'"\s,;])[BĐđ](?=[\s,;]|$)/.test(s);   // B, Đ đứng riêng: chữ bán cầu tiếng Việt (N là Nam, T là Tây)
   const MAP = VN ? {B: BAC, b: BAC, N: NAM, n: NAM, "Đ": DONG, "đ": DONG, T: TAY, t: TAY} : {N: BAC, n: BAC, S: NAM, s: NAM, E: DONG, e: DONG, W: TAY, w: TAY};
   s = s.replace(/(^|[^a-zà-ỹA-ZÀ-Ỹ])([NSEWBĐTnsewbđt])(?![a-zà-ỹA-ZÀ-Ỹ])/g, (a, p, c) => p + (MAP[c] || c));
-  if (/[a-zà-ỹA-ZÀ-ỸА-яЁё]/.test(s)) return null;        // còn chữ: không phải toạ độ (ô tìm sẽ tìm theo tên)
+  if (/\p{L}/u.test(s)) return null;                      // còn chữ cái thật: không phải toạ độ (ô tìm sẽ tìm theo tên); ký hiệu lạ không còn chặn
   if (!/\d\.\d/.test(s) && /\d,\d/.test(s) && (/;/.test(s) || /\d,\d+[°'"\s↑↓→←]+[+-]?\d/.test(s))) s = s.replace(/(\d),(\d)/g, "$1.$2");   // dấu phẩy thập phân
   const tk = [], re = /([+-]?\d+(?:\.\d+)?)\s*([°'"])?|([↑↓→←])/g; let m;
   while ((m = re.exec(s))) { if (m[3]) tk.push({h: m[3], pos: tk.filter(t => t.v != null).length}); else tk.push({v: +m[1], u: m[2] || "", am: /^-/.test(m[1])}); }
@@ -187,6 +197,18 @@ if (typeof xaVeGoiY === "function") {
   };
   const _xaChonTim3211 = xaChonTim;
   xaChonTim = function (x) { if (x && x.toaDo) { $("xaGoiY").hidden = true; tdDen(x.toaDo); return; } return _xaChonTim3211.apply(this, arguments); };
+  /* bản 3.22.1: dán nhiều dòng (vĩ độ một dòng, kinh độ dòng khác). Ô một dòng của trình duyệt tự bỏ dấu xuống dòng, làm hai số dính
+     vào nhau ("44.3041" + "47.0538" -> "44.304147.0538"), nên tự dán thay: các dòng nối bằng dấu cách. */
+  const _oTim = $("xaTim");
+  if (_oTim) _oTim.addEventListener("paste", e => {
+    const cd = e.clipboardData || window.clipboardData, s = cd ? cd.getData("text") : "";
+    if (!s || !/[\r\n\t\u2028\u2029]/.test(s)) return;
+    e.preventDefault();
+    const t = tdSach(s), a = _oTim.selectionStart != null ? _oTim.selectionStart : _oTim.value.length, b = _oTim.selectionEnd != null ? _oTim.selectionEnd : a;
+    _oTim.value = _oTim.value.slice(0, a) + t + _oTim.value.slice(b);
+    try { _oTim.setSelectionRange(a + t.length, a + t.length); } catch (x) { /* không cần */ }
+    _oTim.dispatchEvent(new Event("input", {bubbles: true}));
+  });
 }
 function tdChu() {
   const i = $("xaTim"); if (i) { i.placeholder = T("tìm xã, thành phố hoặc nhập toạ độ…"); i.title = T("Tên xã, thành phố; hoặc toạ độ: 20.8652, 106.6838 · 20°51'55\"N 106°41'02\"E · UTM 48Q 571234 2307456 · VN2000 105°45' X Y · đường dẫn Google Maps"); }
@@ -197,8 +219,13 @@ function tdChu() {
 (function tdGan() {
   const st = document.createElement("style");
   st.textContent = ".td-dau{background:none;border:0}.td-o{font-size:12px;line-height:1.4}.td-d{display:flex;gap:4px;align-items:center;margin:2px 0}.td-d code{flex:1;font-size:11.5px;user-select:all}" +
-    ".td-d button{padding:0 5px;min-height:0}.td-nut{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:5px}.td-nut button{padding:2px 7px}#tdHC{margin:4px 0;gap:4px}#tdHC[hidden]{display:none}";
+    ".td-d button{padding:0 5px;min-height:0}.td-nut{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:5px}.td-nut button{padding:2px 7px}#tdHC{margin:4px 0;gap:4px}#tdHC[hidden]{display:none}" +
+    // bản 3.22.1: danh sách gợi ý của ô tìm nằm trên các nút điều khiển bên dưới (nút vẽ ✎...) và trên các góc bản đồ khác: mỗi nút điều khiển
+    // của Leaflet có z-index 800 nên nút đứng sau trong cùng góc che mất danh sách, dù danh sách đặt z-index cao
+    ".leaflet-control.ctl23{z-index:1001}.leaflet-top.leaflet-left.td-moGoiY{z-index:1002}";
   document.head.appendChild(st);
+  const gy = $("xaGoiY"), goc = gy && gy.closest(".leaflet-top");   // góc chứa ô tìm nổi lên trên các góc khác khi đang mở danh sách gợi ý
+  if (gy && goc && typeof MutationObserver === "function") { const dat = () => goc.classList.toggle("td-moGoiY", !gy.hidden); new MutationObserver(dat).observe(gy, {attributes: true, attributeFilter: ["hidden"]}); dat(); }
   const hd = $("vnHD"); if (hd && !$("tdHC")) { hd.insertAdjacentHTML("afterend", `<div id="tdHC" class="row" hidden data-noi18n><input id="tdHCo" type="text" style="flex:1;min-width:0"><button type="button" id="tdHCb"></button></div>`);
     const chay = () => { let p = null; try { p = tdDoc($("tdHCo").value); } catch (e) { msg(e.message, "er", 4000); return; } if (!p) { msg(T("không hiểu toạ độ"), "er", 3000); return; }
       vnHuyVe(true); $("tdHC").hidden = true; tdDen(p, false); map.closePopup(); hcNhap({lat: p.lat, lng: p.lon}); };
@@ -215,7 +242,9 @@ if (typeof gePhanTich === "function") {
   const _ge3211 = gePhanTich;
   gePhanTich = function (txt) {
     const r = _ge3211.apply(this, arguments); if (r) return r;
-    let p = null; try { p = tdDoc(String(txt || "").split(/\r?\n/).find(l => l.trim()) || ""); } catch (e) { p = null; }
+    const dong = String(txt || "").split(/\r?\n/).filter(l => l.trim());
+    let p = null; try { p = tdDoc(dong[0] || ""); } catch (e) { p = null; }
+    if (!p && dong.length >= 2 && dong.length <= 4) { try { p = tdDoc(dong.join(" ")); } catch (e) { p = null; } }   // vĩ độ, kinh độ trên hai dòng
     if (p && (p.kieu !== "dd" || p.chinhXac)) return {lat: p.lat, lon: p.lon, ngay: null, ngayGoc: "", url: "", r: null};
     return null;
   };
