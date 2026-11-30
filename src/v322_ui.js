@@ -716,3 +716,10 @@ async function shTrangThai() { const b = gs$("shKhoaB"), e = gs$("shTT"); if (!b
   e.textContent = k ? T("đã có khoá: dùng được Sentinel-3, Sentinel-5P") : T("cần cho Sentinel-3, Sentinel-5P"); }
 const _gsChu322b = gsChu;
 gsChu = function () { _gsChu322b.apply(this, arguments); shTrangThai(); if (gs$("dlgSH") && gs$("dlgSH").open) shChu(); };
+/* bản 3.22.1: sau khi đã khai báo đủ nguồn (Sentinel-3, Sentinel-5P): nguồn đã lưu không còn thì về Sentinel-2, rồi vẽ lại hộp Giám sát
+   (lúc mở trang hộp được vẽ khi chưa có các nguồn này) */
+(function gsDongBo3221() {
+  if (!GS_NG[GS.o.nguon]) GS.o.nguon = "s2";
+  GS.o.dsNg = (GS.o.dsNg || []).filter(n => n !== GS.o.nguon && GS_NG[n]);
+  try { if (gs$("gsP")) gsChu(); } catch (e) { console.warn("gsChu sau 3.22:", e); }
+})();

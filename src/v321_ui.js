@@ -362,7 +362,8 @@ async function gsTinh(X, ma) {                          // -> {jrc: {occ, tr}, w
 function gsTT(s) { const e = gs$("gsTT"); if (e) e.textContent = (GS.chay && GS.tienTo ? GS.tienTo : "") + (s || ""); }
 function gsTien(f) { const e = gs$("gsTien"); if (f != null && GS.tienPhan) f = (GS.tienPhan.j + f) / GS.tienPhan.n; if (e) { e.hidden = f == null; e.firstChild.style.width = Math.round(100 * Math.max(0, Math.min(1, f || 0))) + "%"; } }
 function gsCsChon(o) { return [...new Set((o.cs || []).concat(o.them || []))]; }
-function gsDsNg(o) { return [o.nguon].concat((o.dsNg || []).filter(n => n !== o.nguon && GS_NG[n])); }
+function gsDsNg(o) {                                    // bản 3.22.1: nguồn đã lưu mà trang chưa (hoặc không còn) có thì dùng Sentinel-2, không làm hỏng trang
+  const n0 = GS_NG[o.nguon] ? o.nguon : "s2"; return [n0].concat((o.dsNg || []).filter(n => n !== n0 && GS_NG[n])); }
 function gsTenNg(ng) { return T(GS_NG[ng].ten).split(" (")[0]; }
 function gsUoc(o, ng) {                                 // ước lượng số kỳ, lưới, bộ nhớ (một kỳ khi đọc; toàn bộ kết quả)
   ng = ng || o.nguon; const N0 = GS_NG[ng]; let V = null; try { V = tgVung(o.vung); } catch (e) { return null; } if (!V || !V.bb) return null;
@@ -936,7 +937,9 @@ const GS_CSS_KL = ".gs-kl{border-left:4px solid #98a2b3;background:#f8fafc;borde
   gs$("gsBCB").onclick = () => { if (typeof bcTqMo === "function") bcTqMo(); };
   if ($("bGS")) $("bGS").onclick = () => gsMo();
   if ($("bBCT")) $("bBCT").onclick = () => bcTqMo();
-  gsChu();
+  // bản 3.22.1: lỗi ở đây không được làm dừng phần còn lại của trang. Trước đây nguồn đã lưu là Sentinel-3/5P (khai báo ở bản 3.22, nạp sau)
+  // làm gsVeNam lỗi khi mở trang, mọi chức năng từ bản 3.21.1 trở đi không chạy.
+  try { gsChu(); } catch (e) { console.warn("gsChu lúc mở trang:", e); }
 })();
 function gsChu() {
   const w = gs$("gsP"); if (!w) return; const t = (k, s) => w.querySelectorAll(`[data-t="${k}"]`).forEach(e => { e.textContent = s; });
@@ -964,7 +967,7 @@ function gsChu() {
 }
 function gsNutChay() { const b = gs$("gsChay"); if (b) b.textContent = GS.chay ? "■ " + T("Dừng") : "▶ " + T("Chạy giám sát"); }
 function gsVeNam() {
-  const N = GS_NG[GS.o.nguon], ny = new Date().getFullYear(), op = Array.from({length: ny - N.nam0 + 1}, (_, k) => `<option>${N.nam0 + k}</option>`).join("");
+  const N = GS_NG[GS.o.nguon] || GS_NG.s2, ny = new Date().getFullYear(), op = Array.from({length: ny - N.nam0 + 1}, (_, k) => `<option>${N.nam0 + k}</option>`).join("");
   gs$("gsA").innerHTML = gs$("gsB").innerHTML = op;
   GS.o.A = Math.max(N.nam0, Math.min(ny, GS.o.A)); GS.o.B = Math.max(GS.o.A, Math.min(ny, GS.o.B)); gs$("gsA").value = GS.o.A; gs$("gsB").value = GS.o.B;
 }
