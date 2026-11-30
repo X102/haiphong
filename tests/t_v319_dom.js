@@ -114,7 +114,7 @@ const gan = (a, b, t) => Math.abs(a - b) <= t;
 
   // ---------- 8. chuỗi tại điểm
   await w.eval(`hqDiemChay(L.latLng(${pt.lat}, ${pt.lng}))`); await until(() => E("HQ.diem && HQ.diem.obs.length > 0") && /lần quan sát/.test($("hqDiemTT").textContent), 10000, "chuỗi tại điểm");
-  const dm = E(`(() => { const D = HQ.diem; return {n: D.obs.length, svg: $("hqDiem").querySelectorAll("svg circle").length, dong: $("hqDiem").querySelectorAll("tr").length, txt: $("hqDiem").textContent}; })()`);
+  const dm = E(`(() => { const D = HQ.diem; return {n: D.obs.length, svg: $("hqDiem").querySelectorAll('svg[data-ten="chuoi_diem"] circle').length, dong: $("hqDiem").querySelectorAll("tr").length, txt: $("hqDiem").textContent}; })()`);
   ok(dm.n >= 14 && dm.n <= 18 && dm.svg === dm.n && dm.dong === 4 && /giảm mạnh/.test(dm.txt), `chuỗi tại điểm: ${dm.n} lần quan sát (mây bỏ, ngày hai ô một lần), đồ thị, bảng 3 kỳ, cấp giảm mạnh`);
 
   // ---------- 9. đối chiếu bản đồ lớp phủ

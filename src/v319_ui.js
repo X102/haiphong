@@ -225,7 +225,8 @@ async function hqHang(ds, k, f) {                       // chạy f trên từng
   let i = 0; await Promise.all(Array.from({length: Math.min(k, ds.length)}, async () => { while (i < ds.length) { const x = ds[i++]; await f(x); } }));
 }
 function hqDung(X) { if (X.tok !== HQ.tok) throw Object.assign(new Error("dừng"), {dung: true}); }
-async function hqMotCanh(sc, X, val) {                  // ghi chỉ số của một cảnh vào các điểm ảnh còn trống của ngày -> số điểm ảnh ghi được
+function hqLaNuoc(ng, v) { return ng === "ls" ? (v & 128) !== 0 : v === 6; }   // bản 3.23: SCL 6 (Sentinel-2), bit 7 QA_PIXEL (Landsat)
+async function hqMotCanh(sc, X, val, wv) {              // ghi chỉ số của một cảnh vào các điểm ảnh còn trống của ngày -> số điểm ảnh ghi được; wv: cờ nước
   const G = X.luoi[sc.epsg] || (X.luoi[sc.epsg] = S2OC.luoiAnh(sc.epsg, X.g.bb, X.g.w, X.g.h)), N = X.N, ng = X.ng, c = X.c;
   await S2OC.chuanBi([sc]);
   const u = S2OC.url(sc, "SCL"); if (!u) return 0;
@@ -241,7 +242,7 @@ async function hqMotCanh(sc, X, val) {                  // ghi chỉ số của 
     if (val[i] === val[i] || (X.vung && !X.vung[i]) || !S2OC.quang(ng, scl[i])) continue;
     if (lsB) { const d = vs[iB2][i]; if (d > 0 && (d * s + off) * 10000 > S2OC.SANG) continue; }   // Landsat: mây Fmask bỏ sót (lam > 0.25)
     let ok = true; for (let q = 0; q < nq; q++) { const d = vs[q][i]; if (!(d > 0)) { ok = false; break; } buf[idx[q]] = d * s + off; }
-    if (!ok) continue; const x = f(buf); if (x != null && isFinite(x)) { val[i] = x; co++; }
+    if (!ok) continue; const x = f(buf); if (x != null && isFinite(x)) { val[i] = x; co++; if (wv && hqLaNuoc(ng, scl[i])) wv[i] = 1; }
   }
   return co;
 }
@@ -255,33 +256,34 @@ function hqChonDeu(ds, k) {                            // quá số cảnh tối
 async function hqDocCanh(y, X, kNam, soNam) {            // mọi cảnh quang đãng của năm y -> tổng cộng dồn (t tính từ đầu năm y)
   const o = X.o, bb = X.bl;
   const ds0 = await vgThuLai(() => S2OC.tim({nguon: X.ng, bbox: bb, datetime: S2OC.cuaSo(y, [o.t1, o.t2]), may: o.may, gioi_han: 100}), "STAC"); hqDung(X);
-  const ds = hqChonDeu(ds0, o.toiDa), S = HQC.tong(X.N), st = {tim: ds0.length, doc: ds.length, dung: 0, quan: 0, ds: []};
+  const ds = hqChonDeu(ds0, o.toiDa), S = HQC.tong(X.N), W = new Uint16Array(X.N), st = {tim: ds0.length, doc: ds.length, dung: 0, quan: 0, ds: []};
   const nhom = new Map(); ds.forEach(sc => { const a = nhom.get(sc.ngay) || []; a.push(sc); nhom.set(sc.ngay, a); });
   const ngays = [...nhom.keys()].sort(); let xong = 0;
   hqTT(T("năm {y}: tìm thấy {n} cảnh", {y, n: ds0.length}));
   await hqHang(ngays, 3, async ngay => {               // cùng ngày nhiều ô MGRS (vùng chồng): mỗi điểm ảnh lấy một lần trong ngày
-    hqDung(X); const grp = nhom.get(ngay), val = new Float32Array(X.N).fill(NaN), dung = []; let co = 0;
-    for (const sc of grp) { try { const k = await hqMotCanh(sc, X, val); if (k) { co += k; dung.push(sc); } } catch (e) { if (e.dung) throw e; X.loi++; } }
-    if (co) { const t = HQC.namTP(ngay) - y; for (let i = 0; i < X.N; i++) { const v = val[i]; if (v === v) HQC.them(S, i, t, v); }
+    hqDung(X); const grp = nhom.get(ngay), val = new Float32Array(X.N).fill(NaN), wv = new Uint8Array(X.N), dung = []; let co = 0;
+    for (const sc of grp) { try { const k = await hqMotCanh(sc, X, val, wv); if (k) { co += k; dung.push(sc); } } catch (e) { if (e.dung) throw e; X.loi++; } }
+    if (co) { const t = HQC.namTP(ngay) - y; for (let i = 0; i < X.N; i++) { const v = val[i]; if (v === v) { HQC.them(S, i, t, v); if (wv[i] && W[i] < 65535) W[i]++; } }
+      if (X.kho) VBD.khoThem(X.kho, ngay, HQC.namTP(ngay), val);
       st.dung++; st.quan += co; st.ds.push(...dung); }
     xong++; hqTien((kNam + xong / Math.max(1, ngays.length)) / soNam);
     hqTT(T("năm {y}: cảnh {i}/{n}", {y, i: xong, n: ngays.length}));
   });
   st.ds.sort((a, b) => (a.ngay < b.ngay ? -1 : 1));
-  return {S, st};
+  return {S, st, W};
 }
 async function hqDocTH(y, X) {                          // ảnh tổng hợp năm của bộ dữ liệu: một giá trị mỗi năm (t = giữa năm)
-  const q = qhNguon(X.ng), c = X.c, ch = c.f.chi.slice(), N = X.N, nb = ch.length;
+  const q = qhNguon(X.ng), c = X.c, cn = X.cn, ch = [...new Set(c.f.chi.concat(cn ? cn.f.chi : []))], N = X.N, nb = ch.length;
   const url = CORE.dataUrl(CFG, q.man.duong_dan.replace("{y}", y));
   const R = await vgThuLai(() => readUTM(url, X.g.bb, X.g.w, X.g.h, 0, ch, false, true), url); hqDung(X);
-  const S = HQC.tong(N), V = new Float32Array(N).fill(NaN); let co = 0;
+  const S = HQC.tong(N), V = new Float32Array(N).fill(NaN), W = new Uint16Array(N); let co = 0;
   if (R) { const buf = new Array(q.nb).fill(0);
     for (let i = 0; i < N; i++) { if (X.vung && !X.vung[i]) continue; const j = R.idx[i]; if (j < 0) continue; let z = true;
       if (q.nd) { z = false; for (let b = 0; b < nb; b++) if (R.src[j * nb + b] === q.nd) { z = true; break; } }
       else for (let b = 0; b < nb; b++) if (R.src[j * nb + b]) { z = false; break; }
       if (z) continue; for (let b = 0; b < nb; b++) buf[ch[b]] = R.src[j * nb + b] / 10000;
-      const x = c.f(buf); if (x != null && isFinite(x)) { V[i] = x; HQC.them(S, i, 0.5, x); co++; } } }
-  return {S, V, st: {tim: 1, doc: 1, dung: co ? 1 : 0, quan: co, ds: []}};
+      const x = c.f(buf); if (x != null && isFinite(x)) { V[i] = x; HQC.them(S, i, 0.5, x); co++; if (cn) { const m = cn.f(buf); if (m != null && m > 0) W[i] = 1; } } } }
+  return {S, V, W, st: {tim: 1, doc: 1, dung: co ? 1 : 0, quan: co, ds: []}};
 }
 async function hqChay() {
   if (HQ.chay) { HQ.tok++; HQ.chay = false; hqNutChay(); hqTien(null); hqTT(T("đã dừng")); return; }
@@ -298,14 +300,16 @@ async function hqChay() {
     if (nV < 4) throw new Error(T("phạm vi quá nhỏ"));
     const nam = hqNamDS(o.nguon).filter(y => y >= o.A && y <= o.B); if (nam.length < 2) throw new Error(T("cần ít nhất hai năm có ảnh trong khoảng"));
     const p0 = CORE.m2ll(g.bb[0], g.bb[1]), p1 = CORE.m2ll(g.bb[2], g.bb[3]);
-    const X = {o, g, N, nV, vung, ng, c, tok, luoi: {}, bl: [p0[0], p0[1], p1[0], p1[1]], loi: 0};
-    const ky = [], tg = HQC.tong(N), soNam = new Uint8Array(N), st = {}, Vy = {}, nMin = canh ? o.nMin : 2;
+    const X = {o, g, N, nV, vung, ng, c, tok, luoi: {}, bl: [p0[0], p0[1], p1[0], p1[1]], loi: 0, cn: canh ? null : hqCS("MNDWI", o.nguon)};
+    if (canh && o.tg !== false && typeof VBD !== "undefined") X.kho = VBD.kho(g.w, g.h, VBD.khoF(g.w, g.h, o.toiDa * nam.length, (typeof HQ_KHO_MB !== "undefined" ? HQ_KHO_MB : 192) * 1048576));   // bản 3.23: chuỗi theo ngày để tìm thời điểm biến động
+    const ky = [], tg = HQC.tong(N), soNam = new Uint8Array(N), st = {}, Vy = {}, wf = {}, nMin = canh ? o.nMin : 2;
     let truoc = null;
     hqTien(0);
     for (let k = 0; k < nam.length; k++) {
       const y = nam[k]; if (!canh) hqTT(T("đang đọc ảnh năm {y}…", {y}));
       const r = canh ? await hqDocCanh(y, X, k, nam.length) : await hqDocTH(y, X); hqDung(X);
       st[y] = r.st; if (r.V) Vy[y] = r.V; if (!canh) hqTien((k + 1) / nam.length);
+      if (r.W) { const f = new Uint8Array(N).fill(255); for (let i = 0; i < N; i++) { const n = r.S.n[i]; if (n) f[i] = Math.round(100 * r.W[i] / n); } wf[y] = f; }   // tần suất nước (%) của năm
       if (truoc) { const R = HQC.ky([{S: truoc.S, d: 0}, {S: r.S, d: y - truoc.y}], N, {nMin, dau: true, cuoi: true}, vung);
         ky.push({k: truoc.y + "-" + y, a: truoc.y, b: y, cap: true, R}); }
       HQC.congDich(tg, r.S, y - nam[0]); for (let i = 0; i < N; i++) if (r.S.n[i] && soNam[i] < 255) soNam[i]++;
@@ -315,7 +319,8 @@ async function hqChay() {
       for (let i = 0; i < N; i++) if (soNam[i] < 2) { R.a[i] = NaN; R.r2[i] = NaN; R.n[i] = 0; }
       ky.push({k: "all", a: nam[0], b: nam[nam.length - 1], cap: false, R}); }
     const lat = CORE.m2ll((g.bb[0] + g.bb[2]) / 2, (g.bb[1] + g.bb[3]) / 2)[1];
-    const K = {o, g, N, nV, vung, ng, canh, cs: {id: c.id, ten: c.ten}, ten: V.ten, mp: V.mp || null, nam, st, V: Vy, ky,
+    if (X.kho) VBD.khoXep(X.kho);
+    const K = {o, g, N, nV, vung, ng, canh, cs: {id: c.id, ten: c.ten}, ten: V.ten, mp: V.mp || null, nam, st, V: Vy, ky, wf, kho: X.kho || null, coNuoc: canh || !!X.cn,
                xaIdx: VG.xa && VG.xa.length && typeof vgXaIdx === "function" ? vgXaIdx(g) : null, res: g.res * Math.cos(lat * Math.PI / 180), loi: X.loi, luc: new Date().toISOString()};
     hqPhanCap(K); HQ.kq = K; HQ.ky = ky.some(q => q.k === HQ.ky) ? HQ.ky : (ky.find(q => !q.cap) || ky[ky.length - 1] || {}).k;
     HQ.diem = null; hq$("hqDiem").innerHTML = ""; hq$("hqDiemTT").textContent = "";
@@ -332,7 +337,11 @@ function hqPhanCap(K) {
   K.ky.forEach(ky => {
     const [t1, t2] = hqNgDai(o, ky); ky.t1 = t1; ky.t2 = t2;
     if (o.yn && !ky.P) ky.P = HQC.pMang(ky.R);
-    ky.cls = HQC.phanCap(ky.R, t1, t2, o.yn ? ky.P : null, o.alpha); ky.yn = o.yn; ky.alpha = o.alpha;
+    ky.cls = HQC.phanCap(ky.R, t1, t2, o.yn ? ky.P : null, o.alpha); ky.yn = o.yn; ky.alpha = o.alpha; ky.vbd = null;
+    ky.nuoc = null; ky.dtNuoc = 0; ky.boNuoc = false;                      // bản 3.23: mặt nước ổn định (nước đầu và cuối kỳ) không tính là biến động
+    if (K.wf && K.coNuoc && typeof VBD !== "undefined") { const ws = []; for (let y = ky.a; y <= ky.b; y++) if (K.wf[y]) ws.push(K.wf[y]);
+      if (ws.length >= 2) { ky.nuoc = VBD.nuocKy(ws, K.N, o.nuocNg == null ? 50 : o.nuocNg); ky.boNuoc = o.boNuoc !== false;
+        if (ky.boNuoc) for (let j = 0; j < g.h; j++) { const a = ra[j] / 1e4; for (let x = 0; x < g.w; x++) { const i = j * g.w + x; if (ky.nuoc[i] === 1 && ky.cls[i]) { ky.cls[i] = 0; ky.dtNuoc += a; } } } } }
     const dt = new Float64Array(6), tbA = new Float64Array(6), dem = new Float64Array(6), xa = {}; let sR = 0, nR = 0, sN = 0, nN = 0;
     for (let j = 0; j < g.h; j++) { const a = ra[j] / 1e4;
       for (let x = 0; x < g.w; x++) { const i = j * g.w + x, k = ky.cls[i]; if (!k) continue;
@@ -387,7 +396,7 @@ function hqVe() {
   HQ.canvas = c;
   const muc = hqCGMuc(K, ky, mode), tieu = mode === "lop" ? `<span><b>${esc(hqKyTen(ky))}</b> · ${T("ngưỡng")} ${+ky.t1.toFixed(4)} / ${+ky.t2.toFixed(4)}${ky.yn ? ` · p < ${ky.alpha}` : ""}</span>` : `<span><b>${esc(hqKyTen(ky))}</b></span>`;
   leg.innerHTML = `<div class="leg">${tieu}` + muc.map(m => m.ramp ? `<span><i class="ramp28" style="background:linear-gradient(90deg,${m.ramp.join(",")})"></i> ${esc(m.ten)}</span>`
-    : `<span><i style="background:${m.mau}"></i>${esc(m.ten)}${mode === "lop" ? ` <span class="mu">${ky.dt[HQ_MAU.indexOf(m.mau)].toFixed(1)} ${T("ha")}</span>` : ""}</span>`).join("") + "</div>";
+    : `<span><i style="background:${m.mau}"></i>${esc(m.ten)}${mode === "lop" ? ` <span class="mu">${(m.dt != null ? m.dt : ky.dt[HQ_MAU.indexOf(m.mau)]).toFixed(1)} ${T("ha")}</span>` : ""}</span>`).join("") + "</div>";
 }
 
 /* ---------------- nhận định, bảng, biểu đồ ---------------- */
