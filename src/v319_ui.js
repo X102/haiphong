@@ -19,6 +19,7 @@ const HQ_MAC = {vung: "nhin", cs: "NDVI", nguon: "s2c", A: 2017, B: 2025, t1: 1,
 const HQ = {o: Object.assign({}, HQ_MAC, ls("laymau_hp_hq_v1") || {}), kq: null, tok: 0, chay: false, hien: null, dau: null, tab: "tom", ky: null, diem: null};
 function hqLuu() { ls("laymau_hp_hq_v1", HQ.o); }
 function hqCanh(ng) { return ng === "s2c" || ng === "lsc"; }
+function hqRes0(ng) { return hqNg(ng) === "ls" ? 30 : 10; }   // bản 3.24: nguồn khác ghi đè (MODIS 250–1000 m, Sentinel-3 300 m, Sentinel-5P 5,5 km)
 function hqNg(ng) { return ng === "lsc" || ng === "lst" ? "ls" : "s2"; }
 function hqNamDS(nguon) {                              // các năm chọn được theo nguồn
   const nay = new Date().getFullYear();
@@ -201,7 +202,7 @@ function hqHien() {                                      // ô theo nguồn, gi�
   hq$("hqMay").value = o.may; hq$("hqToiDa").value = o.toiDa; hq$("hqC1").value = o.c1; hq$("hqC2").value = o.c2; hq$("hqNMin").value = o.nMin; hq$("hqYN").checked = !!o.yn;
   hq$("hqNgD").value = o.ngD; const S = o.B - o.A + 1, [d1, d2] = hqNgDai(o, {cap: false, a: o.A, b: o.B});
   hq$("hqD1").value = +d1.toFixed(4); hq$("hqD2").value = +d2.toFixed(4);
-  try { const V = tgVung(o.vung), r0 = hqNg(o.nguon) === "ls" ? 30 : 10, g = CORE.gridFor(V.bb, o.luoi, {x0: 0, y1: 0, res0: r0}), lat = CORE.m2ll((g.bb[0] + g.bb[2]) / 2, (g.bb[1] + g.bb[3]) / 2)[1];
+  try { const V = tgVung(o.vung), r0 = hqRes0(o.nguon), g = CORE.gridFor(V.bb, o.luoi, {x0: 0, y1: 0, res0: r0}), lat = CORE.m2ll((g.bb[0] + g.bb[2]) / 2, (g.bb[1] + g.bb[3]) / 2)[1];
     hq$("hqUoc").textContent = T("lưới {w} × {h}, ô ≈ {m} m; {n} năm", {w: g.w, h: g.h, m: Math.round(g.res * Math.cos(lat * Math.PI / 180)), n: Math.max(0, S)}) +
       (canh ? " · " + T("tối đa {k} cảnh/năm", {k: o.toiDa}) : ""); }
   catch (e) { hq$("hqUoc").textContent = ""; }
@@ -294,13 +295,14 @@ async function hqChay() {
     const canh = hqCanh(o.nguon), ng = hqNg(o.nguon);
     if (!canh && !hqNguonCo(o.nguon)) throw new Error(ng === "ls" ? T("cần ảnh Landsat (ls) của bộ dữ liệu") : T("cần ảnh S2 10 băng (s2d) của bộ dữ liệu"));
     const c = hqCS(o.cs, o.nguon); if (!c) throw new Error(T("chỉ số này cần băng mà nguồn ảnh đã chọn không có"));
-    const V = tgVung(o.vung), g = CORE.gridFor(V.bb, o.luoi, {x0: 0, y1: 0, res0: ng === "ls" ? 30 : 10}), N = g.w * g.h;
+    const V = tgVung(o.vung), g = CORE.gridFor(V.bb, o.luoi, {x0: 0, y1: 0, res0: hqRes0(o.nguon)}), N = g.w * g.h;
     const vung = V.mp && V.mp.length ? CORE.rasterizeRings(CORE.polysToPixRings(g, V.mp), g.w, g.h) : null;
     let nV = N; if (vung) { nV = 0; for (let i = 0; i < N; i++) if (vung[i]) nV++; }
     if (nV < 4) throw new Error(T("phạm vi quá nhỏ"));
     const nam = hqNamDS(o.nguon).filter(y => y >= o.A && y <= o.B); if (nam.length < 2) throw new Error(T("cần ít nhất hai năm có ảnh trong khoảng"));
     const p0 = CORE.m2ll(g.bb[0], g.bb[1]), p1 = CORE.m2ll(g.bb[2], g.bb[3]);
     const X = {o, g, N, nV, vung, ng, c, tok, luoi: {}, bl: [p0[0], p0[1], p1[0], p1[1]], loi: 0, cn: canh ? null : hqCS("MNDWI", o.nguon)};
+    if (typeof hqXTT === "function" && /^tt:/.test(o.nguon)) hqXTT(X);   // bản 3.24: nguồn trực tuyến chung (HLS, MODIS, Sentinel-1, -3, -5P)
     if (canh && o.tg !== false && typeof VBD !== "undefined") X.kho = VBD.kho(g.w, g.h, VBD.khoF(g.w, g.h, o.toiDa * nam.length, (typeof HQ_KHO_MB !== "undefined" ? HQ_KHO_MB : 192) * 1048576));   // bản 3.23: chuỗi theo ngày để tìm thời điểm biến động
     const ky = [], tg = HQC.tong(N), soNam = new Uint8Array(N), st = {}, Vy = {}, wf = {}, nMin = canh ? o.nMin : 2;
     let truoc = null;
@@ -320,7 +322,7 @@ async function hqChay() {
       ky.push({k: "all", a: nam[0], b: nam[nam.length - 1], cap: false, R}); }
     const lat = CORE.m2ll((g.bb[0] + g.bb[2]) / 2, (g.bb[1] + g.bb[3]) / 2)[1];
     if (X.kho) VBD.khoXep(X.kho);
-    const K = {o, g, N, nV, vung, ng, canh, cs: {id: c.id, ten: c.ten}, ten: V.ten, mp: V.mp || null, nam, st, V: Vy, ky, wf, kho: X.kho || null, coNuoc: canh || !!X.cn,
+    const K = {o, g, N, nV, vung, ng, canh, cs: {id: c.id, ten: c.ten}, ten: V.ten, mp: V.mp || null, nam, st, V: Vy, ky, wf, kho: X.kho || null, coNuoc: X.coNuoc != null ? X.coNuoc : (canh || !!X.cn),
                xaIdx: VG.xa && VG.xa.length && typeof vgXaIdx === "function" ? vgXaIdx(g) : null, res: g.res * Math.cos(lat * Math.PI / 180), loi: X.loi, luc: new Date().toISOString()};
     hqPhanCap(K); HQ.kq = K; HQ.ky = ky.some(q => q.k === HQ.ky) ? HQ.ky : (ky.find(q => !q.cap) || ky[ky.length - 1] || {}).k;
     HQ.diem = null; hq$("hqDiem").innerHTML = ""; hq$("hqDiemTT").textContent = "";

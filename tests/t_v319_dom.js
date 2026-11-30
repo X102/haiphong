@@ -47,7 +47,7 @@ const gan = (a, b, t) => Math.abs(a - b) <= t;
   $("bHQ").click(); await until(() => !$("hqP").hidden && $("hqVung").options.length > 2, 4000, "mở bảng hồi quy");
   const vungs = E(`[...$("hqVung").options].map(o => o.value)`);
   ok(vungs.includes("nhin") && vungs.includes("xa:1") && vungs.includes("tinh"), "phạm vi: khung nhìn, cả tỉnh, từng xã");
-  ok(E(`[...$("hqNguon").options].map(o => o.value + (o.disabled ? "-" : "")).join()`) === "s2c,s2t,lsc,lst-", "nguồn: S2 mọi cảnh, S2 tổng hợp năm (bộ dữ liệu có s2d), Landsat mọi cảnh, Landsat tổng hợp (chưa có: khoá)");
+  ok(E(`[...$("hqNguon").options].map(o => o.value + (o.disabled ? "-" : "")).join()`).startsWith("s2c,s2t,lsc,lst-"), "nguồn (bản 3.24 thêm các nguồn trực tuyến chung sau 4 nguồn này): S2 mọi cảnh, S2 tổng hợp năm (bộ dữ liệu có s2d), Landsat mọi cảnh, Landsat tổng hợp (chưa có: khoá)");
   ok($("hqCS").value === "NDVI" && $("hqC1").value === "0.1" && $("hqC2").value === "0.2", "mặc định NDVI, ngưỡng 0.1 / 0.2 của luận án");
   const dat = (id, v) => { $(id).value = String(v); $(id).dispatchEvent(new w.Event("change")); };
   dat("hqVung", "xa:1"); dat("hqLuoi", "300"); dat("hqA", 2019); dat("hqB", 2021);

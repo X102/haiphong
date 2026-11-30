@@ -44,9 +44,9 @@ ok(r == [1, 2, 3, 1, 0, 1], f"mặt nước: nước cả 3 năm = ổn định;
 # 4. kho chuỗi gộp khối 2 × 2
 r = js("""const K = V.kho(5, 4, 2), a = new Float32Array(20).fill(NaN); a[0] = 0.5; a[1] = 0.7; a[6] = 0.1; a[19] = -0.2; V.khoThem(K, '2024-02-01', 2024.09, a);
   const b = new Float32Array(20).fill(NaN); b[19] = 0.4; V.khoThem(K, '2024-01-01', 2024.0, b); V.khoXep(K);
-  return {wb: K.wb, hb: K.hb, ngay: K.ngay.map(e => e.ngay), a0: Array.from(K.ngay[1].a), c1: V.chuoi(K, [0, 1, 6], {phuMin: 0}), c2: V.chuoi(K, [19, 0], {phuMin: 0.6}), f: V.khoF(1000, 800, 100, 50 * 1048576)};""")
-ok(r["wb"] == 3 and r["hb"] == 2 and r["ngay"] == ["2024-01-01", "2024-02-01"] and r["a0"][0] == 4333 and r["a0"][5] == -2000 and r["c1"]["v"] == [0.4333] and abs(r["c2"]["v"][0] - 0.11665) < 1e-9 and r["c2"]["ngay"] == ["2024-02-01"] and r["f"] == 2,
-   "kho: trung bình khối 2 × 2 (×10 000), sắp theo ngày, chuỗi của nhóm điểm ảnh, bỏ ngày chỉ có nửa nhóm có số liệu (phủ < 60 %); cỡ khối vừa 50 MB cho 1000 × 800 × 100 ngày = 2")
+  return {wb: K.wb, hb: K.hb, ngay: K.ngay.map(e => e.ngay), a0: Array.from(K.ngay[1].a), c1: V.chuoi(K, [0, 1, 6], {phuMin: 0}), c2: V.chuoi(K, [19, 0], {phuMin: 0.6}), f: V.khoF(1000, 800, 100, 50 * 1048576), s: K.s, ...(() => { const D = V.kho(2, 1, 1); V.khoThem(D, '2020-01-01', 2020, Float32Array.from([-7.0, -25])); V.khoThem(D, '2020-02-01', 2020.1, Float32Array.from([-13.01, NaN])); return {sdb: D.s, vdb: V.chuoi(D, [0], {phuMin: 0}).v[1]}; })()};""")
+ok(r["wb"] == 3 and r["hb"] == 2 and r["ngay"] == ["2024-01-01", "2024-02-01"] and abs(r["a0"][0] / r["s"] - 0.4333) < 3e-4 and abs(r["a0"][5] / r["s"] + 0.2) < 3e-4 and abs(r["c1"]["v"][0] - 0.4333) < 3e-4 and abs(r["c2"]["v"][0] - 0.11665) < 3e-4 and abs(r["s"] - 32767 / 8) < 1e-6 and r["sdb"] < 200 and abs(r["vdb"] + 13.01) < 0.01 and r["c2"]["ngay"] == ["2024-02-01"] and r["f"] == 2,
+   "kho: trung bình khối 2 × 2 (hệ số theo độ lớn giá trị; dB không bị cắt), sắp theo ngày, chuỗi của nhóm điểm ảnh, bỏ ngày chỉ có nửa nhóm có số liệu (phủ < 60 %); cỡ khối vừa 50 MB cho 1000 × 800 × 100 ngày = 2")
 
 # 5. điểm gãy trên chuỗi có mùa
 def sinh(kind, n=72, noise=0.03, tB=2025.27, seed=1):

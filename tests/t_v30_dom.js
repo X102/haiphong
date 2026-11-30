@@ -83,7 +83,7 @@ const REF = JSON.parse(fs.readFileSync("/tmp/fx/ref_ls.json", "utf8"));
   // ---------- 5. phát hiện thay đổi, IR-MAD và xu hướng trên Landsat
   E(`map.fitBounds([[${REF.diem[0].lat} - 0.04, ${REF.diem[0].lon} - 0.02], [${REF.diem[0].lat} + 0.03, ${REF.diem[1].lon} + 0.03]])`);
   E("cdMo(true)"); await sleep(100);
-  ok(!$("cdNguonW").hidden && [...$("cdNguonAnh").options].map(o => o.value).join() === "s2,ls", "bảng thay đổi có ô Nguồn ảnh (Sentinel-2, Landsat)");
+  ok(!$("cdNguonW").hidden && [...$("cdNguonAnh").options].map(o => o.value).join().startsWith("s2,ls,tt:s2"), "bảng thay đổi có ô Nguồn ảnh (Sentinel-2, Landsat)");
   $("cdNguonAnh").value = "ls"; $("cdNguonAnh").dispatchEvent(new w.Event("change")); await sleep(100);
   ok([...$("cdA").options].map(o => o.value).join() === "1990,2000,2010,2023,2025" && /Landsat 6 băng/.test($("cdDLW").textContent), "chọn Landsat: năm 1990-2025, nhóm dữ liệu đổi tên");
   $("cdPP").value = "cva"; $("cdPP").dispatchEvent(new w.Event("change"));

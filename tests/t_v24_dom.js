@@ -96,7 +96,7 @@ const gan = (a, b, t) => Math.abs(a - b) <= t;
   key("o"); await sleep(60);
   const ids = E("vgNguonDT().map(d => d.id)");
   ok(["g7", "s2:B2", "s2:B12", "cs:NDVI", "cs:idb:32", "cs:" + uid, "ctx:m5", "ctx:s15", "pc:1", "dem:cao", "dem:doc"].every(i => ids.includes(i)) &&
-     $("vgDT").querySelectorAll("details[data-nh]").length === 6, `đặc trưng so sánh: 6 nhóm, ${ids.length} mục (ảnh 8 bit, S2, chỉ số, CTX, PC, DEM)`);
+     $("vgDT").querySelectorAll("details[data-nh]").length === 16, `đặc trưng so sánh: 6 nhóm của bộ dữ liệu + 10 nhóm trực tuyến (bản 3.24), ${ids.length} mục (ảnh 8 bit, S2, chỉ số, CTX, PC, DEM, nguồn trực tuyến)`);
   const P = RD.dinh;
   E(`map.setView([${P[1]}, ${P[0]}], 13, {animate: false})`);
   const chon = async (arr, extra) => {

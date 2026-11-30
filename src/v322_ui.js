@@ -670,15 +670,15 @@ const _gsDocKy322 = gsDocKy;
 gsDocKy = async function (P, X, iKy, soKy) {               // nguồn Sentinel Hub: một ảnh trung vị mỗi kỳ do máy chủ tính
   const Nn = GS_NG[X.ng]; if (!Nn || Nn.loai !== "sh") return _gsDocKy322.apply(this, arguments);
   const N = X.N, nb = X.bang.length, KQ = {B: Array.from({length: nb}, () => new Float32Array(N).fill(NaN)), D: 1, st: {tim: 0, doc: 0, dung: 0, ds: []}};
-  const can = new Set(); gsCsChon(X.o).concat(["MNDWI"]).forEach(id => { const c = gsCsBien(id, X.ng); if (c) c.chi.forEach(q => can.add(q)); });
+  const can = new Set(X.canBang || []); if (!X.canBang) gsCsChon(X.o).concat(["MNDWI"]).forEach(id => { const c = gsCsBien(id, X.ng); if (c) c.chi.forEach(q => can.add(q)); });   // bản 3.24: X.canBang khi công cụ khác dùng
   let nMax = 0, co = 0;
   for (const g of Nn.nhom) { if (!g.ra.some(r => can.has(X.bang.indexOf(r)))) continue; gsDung(X);
-    gsTT(T("kỳ {k}: Sentinel Hub {b}…", {k: P.nhan, b: g.bands.join(", ")}));
+    (X.tt || gsTT)(T("kỳ {k}: Sentinel Hub {b}…", {k: P.nhan, b: g.bands.join(", ")}));
     const R = await shYeuCau(Nn, g, X.g, P, X.o); gsDung(X);
     g.ra.forEach((r, k) => { const q = X.bang.indexOf(r), a = R.ra[k]; for (let i = 0; i < N; i++) if ((!X.vung || X.vung[i]) && a[i] === a[i]) { KQ.B[q][i] = a[i]; co++; } });
     for (let i = 0; i < N; i++) if (R.n[i] > nMax) nMax = R.n[i]; await gsNghi(); }
   KQ.st = {tim: nMax, doc: nMax, dung: co ? 1 : 0, ds: co ? [{id: `${X.ng}:${P.k}`, ngay: P.nhan, may: null}] : []};
-  gsTien((iKy + 1) / soKy); return KQ;
+  (X.tien || gsTien)((iKy + 1) / soKy); return KQ;
 };
 /* hộp khoá Copernicus */
 (function shTao() {

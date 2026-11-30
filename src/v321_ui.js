@@ -242,7 +242,7 @@ async function gsTrong(u, G) {                          // điểm ảnh nằm t
 }
 
 /* ---------------- đọc một kỳ ---------------- */
-function gsDung(X) { if (X.tok !== GS.tok) throw Object.assign(new Error("dừng"), {dung: true}); }
+function gsDung(X) { if (X.dung ? X.dung() : X.tok !== GS.tok) throw Object.assign(new Error("dừng"), {dung: true}); }   // bản 3.24: công cụ khác dùng lõi đọc này thì tự cấp X.dung
 async function gsMotCanh(sc, X, d, KQ) {                // ghi giá trị các băng của một cảnh vào ô ngày d (chỉ điểm ảnh còn trống của ngày) -> số điểm ảnh
   const N = X.N, ng = X.ng, Nn = GS_NG[ng], nb = X.bang.length, G = gsLuoi(sc.epsg, X.g, X);
   const uM = await gsUrl(sc, Nn.loai === "s2oc" ? "SCL" : "MASK"); if (!uM) return 0;
@@ -281,9 +281,9 @@ async function gsDocKy(P, X, iKy, soKy) {
     gsDung(X); let co = 0;
     for (const sc of nhom.get(ngay)) { try { const k = await gsMotCanh(sc, X, d, KQ); if (k) { co += k; KQ.st.ds.push(sc); } } catch (e) { if (e.dung) throw e; X.loi++; if (!X.loiMau) X.loiMau = String(e && e.message || e); } }
     if (co) KQ.st.dung++;
-    xong++; gsTien((iKy + xong / Math.max(1, D)) / soKy); gsTT(T("kỳ {k}: cảnh {i}/{n}", {k: P.nhan, i: xong, n: D}));
+    xong++; (X.tien || gsTien)((iKy + xong / Math.max(1, D)) / soKy); (X.tt || gsTT)(T("kỳ {k}: cảnh {i}/{n}", {k: P.nhan, i: xong, n: D}));
   });
-  KQ.st.ds.sort((a, b) => (a.ngay < b.ngay ? -1 : 1));
+  KQ.st.ds.sort((a, b) => (a.ngay < b.ngay ? -1 : 1)); KQ.ngay = ngays;
   return KQ;
 }
 /* bản 3.21.3: các vòng lặp lớn chạy từng khúc và nhường luồng (≤ 30 ms mỗi lần) để trình duyệt không «không phản hồi» */

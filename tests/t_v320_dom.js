@@ -138,8 +138,8 @@ const {ok, xong} = require("./kiemtra"), {moTrang, loiJS} = require("./trang");
   ok(/nằm trong bộ dữ liệu sẵn có/.test($("vnPhuTT").textContent) && !$("vnCT").querySelector("button.can"), "vùng trong bộ dữ liệu: mọi công cụ dùng được");
   const gx = E(`vnTao([[[[47.55, 43.80], [47.90, 43.80], [47.90, 44.05], [47.55, 44.05], [47.55, 43.80]]]], "hcn", "Терек").id`);
   await sleep(10); await E(`vnVeCT()`); await sleep(50);
-  ok(/ngoài bộ dữ liệu sẵn có/.test($("vnPhuTT").textContent) && $("vnCT").querySelectorAll("button.can").length === 4 && /Tạo ảnh S2 trực tuyến/.test($("vnPhuTT").textContent),
-     "vùng ngoài bộ dữ liệu (Dagestan): báo dùng nguồn trực tuyến, 4 công cụ cần bộ dữ liệu bị làm mờ, có nút S2 trực tuyến");
+  ok(/ngoài bộ dữ liệu sẵn có/.test($("vnPhuTT").textContent) && $("vnCT").querySelectorAll("button.can").length === 0 && /mọi công cụ dùng nguồn trực tuyến/.test($("vnPhuTT").textContent) && !!$("vnCT").querySelector('[data-dung="gs"]') && /Tạo ảnh S2 trực tuyến/.test($("vnPhuTT").textContent),
+     "vùng ngoài bộ dữ liệu (Dagestan): báo mọi công cụ dùng nguồn trực tuyến (bản 3.24: không còn công cụ bị làm mờ), có Giám sát, có nút S2 trực tuyến");
   const haX = E(`vnG().ha`);
   ok(gan(haX, cea([[[[47.55, 43.80], [47.90, 43.80], [47.90, 44.05], [47.55, 44.05], [47.55, 43.80]]]]), 1e-6) && haX > 70000 && haX < 80000, "diện tích vùng 0.35° × 0.25° ở vĩ độ 44: " + haX.toFixed(0) + " ha");
 

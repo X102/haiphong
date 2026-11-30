@@ -696,6 +696,11 @@ _co = {r[0] for r in R}
 R = R + [r for r in R323 if r[0] not in _co]             # bản 3.23: vùng biến động, thời điểm biến động, mặt nước ổn định (Hồi quy chỉ số)
 for L_, (moc, them) in HELP323.items():
     h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
+from gen_i18n_v324 import R324, HELP324
+_co = {r[0] for r in R}
+R = R + [r for r in R324 if r[0] not in _co]             # bản 3.24: nguồn trực tuyến cho mọi công cụ
+for L_, (moc, them) in HELP324.items():
+    h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
 out = {"ru": {}, "en": {}}
 for vi, ru, en in R:
     out["ru"][vi] = ru; out["en"][vi] = en

@@ -199,6 +199,7 @@ async function cdChay() {
     const doi = nhiPhan(t), hi = Math.max(CORE.phanVi(vm, 0.995) || 1, 1.5 * t);
     // ⑤ loại thay đổi
     const pl = cd$("cdPL").value, cA = new Uint8Array(N), cB = new Uint8Array(N); let lop = CD_SOBO.slice(1).map(x => T(x)), lopMau = CD_SOBO_MAU.slice(1), plTT = "";
+    if (pl === "sobo" && QN.quang === false) throw new Error(T("nguồn này không có băng quang học để xếp loại sơ bộ: chọn loại thay đổi theo điểm mẫu hoặc theo bản đồ"));
     if (pl === "sobo") { for (let i = 0; i < N; i++) if (valid[i]) { cA[i] = CORE.lopSoBo(IA.NDVI[i], IA.MNDWI[i]); cB[i] = CORE.lopSoBo(IB.NDVI[i], IB.MNDWI[i]); } }
     else if (pl === "bando") {                   // bản 2.7: mọi phương án (bộ dữ liệu, toàn cầu, bản đồ tạo, nhập)
       const ds = typeof paDS === "function" ? paDS() : [], co = pa => !pa.nam || (pa.nam.includes(A) && pa.nam.includes(B));
@@ -209,7 +210,7 @@ async function cdChay() {
       for (let i = 0; i < N; i++) if (valid[i]) { cA[i] = ra ? ma.indexOf(ra[i]) + 1 : 0; cB[i] = rb ? ma.indexOf(rb[i]) + 1 : 0; }
       plTT = paTen(pa);
     } else {                                    // theo điểm mẫu: nguyên mẫu k-means của từng lớp ở từng năm, trên đặc trưng chuẩn hoá chung
-      const Fn = QN.bang.map((b, q) => [SA[q], SB[q]]).concat(["NDVI", "MNDWI", "NDBI", "BSI"].map(k => [IA[k], IB[k]])), nf = Fn.length;
+      const Fn = QN.bang.map((b, q) => [SA[q], SB[q]]).concat(QN.quang === false ? [] : ["NDVI", "MNDWI", "NDBI", "BSI"].map(k => [IA[k], IB[k]])), nf = Fn.length;
       const mu = Fn.map(([a, b]) => { let s = 0, n = 0; for (let i = 0; i < N; i += buoc) if (valid[i]) { s += a[i] + b[i]; n += 2; } return s / Math.max(n, 1); });
       const sdv = Fn.map(([a, b], f) => { let s = 0, n = 0; for (let i = 0; i < N; i += buoc) if (valid[i]) { s += (a[i] - mu[f]) ** 2 + (b[i] - mu[f]) ** 2; n += 2; } return Math.sqrt(s / Math.max(n, 1)) || 1; });
       const ma = [...new Set(mauDiem.flatMap(m => [m.a, m.b]))].sort((x, y) => (IDX.by[x] ? SCHEME.lop.indexOf(IDX.by[x]) : 99) - (IDX.by[y] ? SCHEME.lop.indexOf(IDX.by[y]) : 99));

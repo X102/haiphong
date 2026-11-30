@@ -10,7 +10,8 @@
    3. Mặt nước ổn định: tần suất nước từng năm của mỗi điểm ảnh (SCL = 6 của Sentinel-2, bit 7 của QA_PIXEL Landsat, MNDWI > 0 với ảnh tổng
       hợp năm); nước ở năm đầu và năm cuối của kỳ, và ở ít nhất 75 % số năm có quan sát, là nước ổn định: chỉ số của nó dao động theo chất
       lượng nước, độ đục, tảo, mực nước chứ không phải đổi lớp phủ. Nước -> đất, đất -> nước vẫn là biến động.
-   4. Kho chuỗi theo ngày: mỗi ngày chụp một mảng Int16 (chỉ số × 10 000) trên lưới, gộp khối f × f điểm ảnh khi vùng lớn để vừa bộ nhớ. */
+   4. Kho chuỗi theo ngày: mỗi ngày chụp một mảng Int16 (chỉ số × hệ số s) trên lưới, gộp khối f × f điểm ảnh khi vùng lớn để vừa bộ nhớ.
+      Bản 3.24: s chọn theo độ lớn giá trị của ngày đầu (dư gấp 8): chỉ số −1..1 giữ bước 2,4·10⁻⁴; dB, °C, mg/m³, µmol/m² không bị cắt. */
 var VBD = (function () {
   "use strict";
   var KHONG = -32768;
@@ -88,15 +89,17 @@ var VBD = (function () {
   function khoF(w, h, soNgay, bytes) {                   // cỡ khối nhỏ nhất để kho vừa `bytes`
     var f = 1; while (f < 64 && Math.ceil(w / f) * Math.ceil(h / f) * Math.max(1, soNgay) * 2 > bytes) f++; return f;
   }
-  function kho(w, h, f) { f = Math.max(1, f | 0); return {w: w, h: h, f: f, wb: Math.ceil(w / f), hb: Math.ceil(h / f), ngay: []}; }
-  function q16(v) { var z = Math.round(v * 10000); return z > 32767 ? 32767 : z < -32767 ? -32767 : z; }
+  function kho(w, h, f) { f = Math.max(1, f | 0); return {w: w, h: h, f: f, wb: Math.ceil(w / f), hb: Math.ceil(h / f), ngay: [], s: null}; }
+  function q16(v, s) { var z = Math.round(v * s); return z > 32767 ? 32767 : z < -32767 ? -32767 : z; }
   function khoThem(K, ngay, t, val) {                    // val: Float32Array trên lưới, NaN = không có -> số khối có số liệu
     var w = K.w, h = K.h, f = K.f, wb = K.wb, nb = wb * K.hb, a = new Int16Array(nb).fill(KHONG), co = 0, i, v;
-    if (f === 1) { for (i = 0; i < nb; i++) { v = val[i]; if (v === v) { a[i] = q16(v); co++; } } }
+    if (K.s == null) { var mx = 0; for (i = 0; i < val.length; i++) { v = val[i]; if (v === v && Math.abs(v) > mx) mx = Math.abs(v); } if (mx > 0) K.s = 32767 / (8 * Math.max(1, mx)); else return 0; }
+    var s = K.s;
+    if (f === 1) { for (i = 0; i < nb; i++) { v = val[i]; if (v === v) { a[i] = q16(v, s); co++; } } }
     else {
-      var s = new Float64Array(nb), c = new Uint16Array(nb);
-      for (var y = 0; y < h; y++) { var by = ((y / f) | 0) * wb; for (var x = 0; x < w; x++) { v = val[y * w + x]; if (v === v) { var b = by + ((x / f) | 0); s[b] += v; c[b]++; } } }
-      for (i = 0; i < nb; i++) if (c[i]) { a[i] = q16(s[i] / c[i]); co++; }
+      var sm = new Float64Array(nb), c = new Uint16Array(nb);
+      for (var y = 0; y < h; y++) { var by = ((y / f) | 0) * wb; for (var x = 0; x < w; x++) { v = val[y * w + x]; if (v === v) { var b = by + ((x / f) | 0); sm[b] += v; c[b]++; } } }
+      for (i = 0; i < nb; i++) if (c[i]) { a[i] = q16(sm[i] / c[i], s); co++; }
     }
     if (co) K.ngay.push({ngay: ngay, t: t, a: a});
     return co;
@@ -114,7 +117,7 @@ var VBD = (function () {
       var e = K.ngay[d]; if (o.chon && !o.chon(e)) continue;
       var s = 0, sw = 0;
       for (k = 0; k < bs.length; k++) { var z = e.a[bs[k]]; if (z !== KHONG) { s += ws[k] * z; sw += ws[k]; } }
-      if (sw > 0 && sw >= pm * W) { out.t.push(e.t); out.v.push(s / sw / 10000); out.ngay.push(e.ngay); out.phu.push(sw / W); }
+      if (sw > 0 && sw >= pm * W) { out.t.push(e.t); out.v.push(s / sw / K.s); out.ngay.push(e.ngay); out.phu.push(sw / W); }
     }
     return out;
   }

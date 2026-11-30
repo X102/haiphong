@@ -182,6 +182,7 @@ async function vnDung(cong) {                          // mở một công cụ 
     else if (cong === "vung") { if (!VG.mode) vgBat(true); const s = $("vgPV"); if (s && [...s.options].some(o => o.value === v)) { s.value = v; vgPVHien(); vgLuuPV(); } }
     else if (cong === "xb") { XB.pham = v; $("bXB").click(); XB.pham = v; if (typeof xbVeND === "function") { const e = xb$("xbPham"); if (e && [...e.options].some(o => o.value === v)) { e.value = v; xbVeND(); } } }
     else if (cong === "tg") { TG.o.vung = v; tgLuu(); tgMo(); }
+    else if (cong === "gs" && typeof gsMo === "function") { GS.o.vung = v; gsLuu(); await gsMo(true); if (gs$("gsVung") && [...gs$("gsVung").options].some(o => o.value === v)) { gs$("gsVung").value = v; gsDoc(); gsHien(); } }
   } catch (e) { msg(e.message || String(e), "er", 5000); }
 }
 async function vnPhu(g) {                              // vùng trong bộ dữ liệu sẵn có? "het" | "mot" | "ngoai" | null (không rõ)
@@ -665,7 +666,7 @@ async function vnVeCT() {                              // chi tiết vùng đang
   const rong = vnKC([b[0], c[0]], [b[2], c[0]]), cao = vnKC([c[1], b[1]], [c[1], b[3]]), sua = VN.sua && VN.sua.id === g.id;
   const pvLa = (typeof HQ !== "undefined" && HQ.o && HQ.o.vung === "gop:" + g.id);
   const CONG = [["s2o", "S2 trực tuyến", 0], ["hq", "Hồi quy chỉ số", 0], ["bo", "Tạo bộ điểm", 0], ["xb", "Xuất bản đồ", 0], ["tg", "Xếp tầng", 0],
-                ["vung", "Chọn vùng", 1], ["pl", "Phân loại", 1], ["tk", "Lớp phủ", 1], ["cd", "Thay đổi", 1]];
+                ["gs", "Giám sát", 0], ["vung", "Chọn vùng", 0], ["pl", "Phân loại", 0], ["tk", "Lớp phủ", 0], ["cd", "Thay đổi", 0]];   // bản 3.24: mọi công cụ có nguồn trực tuyến
   e.innerHTML = `<div class="row" style="margin-top:6px"><span data-t2>${esc(T("Tên"))}</span><input type="text" id="vnTen" value="${esc(g.ten)}"><input type="color" id="vnMau" value="${esc(g.mau || VN_MAU)}" title="${esc(T("màu viền"))}"></div>
     <div class="vn-so2">${esc(T("Diện tích {a} · chu vi {p} · {n} đỉnh · {w} × {h}", {a: vnDT(g.ha), p: vnDai(vnChuVi(mp)), n: dinh, w: vnDai(rong), h: vnDai(cao)}))}<br>
       <span class="vn-tt">${esc(T("Tâm {la}, {lo} · {k}", {la: c[0].toFixed(5), lo: c[1].toFixed(5), k: T(VN_HINH[g.hinh] || g.hinh || "")}))}${g.nguon ? " · " + esc(g.nguon) : ""}</span></div>
@@ -683,9 +684,9 @@ async function vnVeCT() {                              // chi tiết vùng đang
   const ph = await vnPhu(g); if (vnG() !== g) return;
   const el = vn$("vnPhuTT"); if (!el) return;
   if (ph === "ngoai") { el.className = "sm ngoai";
-    el.innerHTML = esc(T("Vùng nằm ngoài bộ dữ liệu sẵn có: dùng nguồn trực tuyến (Sentinel-2, Landsat, Sentinel-1). Chạy được: S2 trực tuyến, Hồi quy chỉ số, Tạo bộ điểm và gán nhãn, Xuất bản đồ, Xếp tầng. Chọn vùng, Phân loại, Lớp phủ, Thay đổi cần bộ dữ liệu sẵn có.")) +
+    el.innerHTML = esc(T("Vùng nằm ngoài bộ dữ liệu sẵn có: mọi công cụ dùng nguồn trực tuyến (Sentinel-2, Landsat, HLS, MODIS, Sentinel-1, Sentinel-3, Sentinel-5P; lớp phủ ESA WorldCover, Esri LULC). Riêng embedding, PC chuỗi năm và các lớp riêng của bộ dữ liệu chỉ có trong vùng bộ dữ liệu.")) +
       ` <button type="button" data-c="s2o0">🛰 ${esc(T("Tạo ảnh S2 trực tuyến cho vùng"))}</button>`;
-    e.querySelectorAll("[data-can]").forEach(x => { x.classList.add("can"); x.title = T("cần bộ dữ liệu sẵn có (vùng này nằm ngoài)"); }); }
+  }
   else if (ph === "mot") { el.className = "sm"; el.textContent = T("Vùng nằm một phần trong bộ dữ liệu sẵn có: phần ngoài chỉ có nguồn trực tuyến."); }
   else if (ph === "het") { el.className = "sm het"; el.textContent = T("Vùng nằm trong bộ dữ liệu sẵn có: mọi công cụ dùng được."); }
   else el.className = "sm";
