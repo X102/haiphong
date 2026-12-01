@@ -13,7 +13,7 @@ const gan = (a, b, t) => Math.abs(a - b) <= t;
 
   // ---------- 1. thanh công cụ theo nhóm
   const nhom = E(`[...document.querySelectorAll("#thanhCC .cc-ten")].map(e => e.textContent + ":" + [...e.nextElementSibling.querySelectorAll("button,select")].map(b => b.id).join(","))`);
-  ok(nhom.length === 4 && /^Dữ liệu:bVNC,bLoad,bExport,bS2O$/.test(nhom[0]) && /^Phân tích:bVung,bPL,bTK,bCD,bHQ,(bGS,)?bAI$/.test(nhom[1]) && /^Trình bày:bXB,bTang,(bBCT,)?selDock$/.test(nhom[2]) && /^Ứng dụng:bSet,bHelp,bGT,bBaoLoi,bCai$/.test(nhom[3]),
+  ok(nhom.length === 4 && /^Dữ liệu:bVNC,bLoad,bExport,bS2O$/.test(nhom[0]) && /^Phân tích:bVung,bPL,bTK,bCD,bHQ,(bGS,)?(bA2B,)?bAI$/.test(nhom[1]) && /^Trình bày:bXB,bTang,(bBCT,)?selDock$/.test(nhom[2]) && /^Ứng dụng:bSet,bHelp,bGT,bBaoLoi,bCai$/.test(nhom[3]),
      "4 nhóm: " + nhom.join(" | "));
   const icon = E(`[...document.querySelectorAll("#thanhCC button")].filter(b => !b.hidden).map(b => b.id + (b.querySelector("svg.ic use") && document.querySelector(b.querySelector("svg.ic use").getAttribute("href")) ? "" : "!")).join(",")`);
   ok(!/!/.test(icon), "mọi nút có biểu tượng nét (symbol có thật): " + icon);

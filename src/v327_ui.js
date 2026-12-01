@@ -1,0 +1,435 @@
+/* =============================== BẢN 3.27: ẢNH VỆ TINH THÀNH BẢN ĐỒ; CỬA SỔ VỪA MÀN HÌNH ĐIỆN THOẠI =============================== */
+/* ① Công cụ «Ảnh → bản đồ» (bảng #a2bP) theo quy trình «quy_trinh_anh_ve_tinh_thanh_ban_do.html» (01/12/2026), lõi anh2bd_core.js:
+     ảnh nền vệ tinh độ phân giải cao được ghép từ ô bản đồ (ảnh nền đang xem, Esri mới nhất hoặc một bản Esri Wayback) đúng khung
+     của vùng chọn, nên có toạ độ, cỡ điểm ảnh, diện tích thật, thước tỉ lệ, và không có nhãn giao diện phải xoá (bước 2 của tài liệu);
+     hoặc tải lên một ảnh chụp (không toạ độ: chỉ tỉ lệ %). Chạy các bước 3–12 có nhường luồng, dừng được; xem ảnh từng bước trên bảng
+     và phủ lên bản đồ; chỉnh mọi ngưỡng, tham số; lấy mẫu màu tại điểm nhấp (cửa sổ 13 × 13, RGB, HSV, luật nào); số hoá tay nhà (vẽ trên
+     bản đồ) và thêm nhà OpenStreetMap làm khung ranh giới (hướng cải thiện thứ nhất của tài liệu); khảo sát màu K-means;
+     đa giác vector trên bản đồ; xuất bản đồ PNG có chú giải, thống kê, mũi tên bắc, thước tỉ lệ; GeoJSON; GeoTIFF phân loại; CSV.
+   ② Điện thoại (≤ 760 px): mọi bảng nổi và hộp thoại rộng vừa màn hình (bảng 500 – 520 px cũ tràn ra ngoài), ô chọn, ô nhập, bảng số
+     liệu không đẩy bề ngang, nhãn dài xuống dòng, cột nhãn của lưới hai cột ≤ 38 %, bảng nổi nằm trên các nút nổi; khi mở một bảng nổi
+     tấm dưới tự thu về mức thấp nhất để bảng dùng gần hết chiều cao, đóng hết bảng thì trả lại mức cũ. */
+const A2BU = {o: Object.assign({vung: "nhin", nen: "nen", ban: "", z: "auto", cat: true, osm: false, buoc: "11", mo: 0.85, phu: true, vec: false, coGian: true}, ls("laymau_hp_a2b_v1") || {}),
+  ts: ls("laymau_hp_a2b_ts_v1") || {}, nha: [], S: null, anh: null, tok: 0, chay: false, lop: null, vecLop: null, nhaLop: null, mau: false, mauDau: null, km: null, ve: false, cv: {}};
+const a2b$ = id => document.getElementById(id);
+const A2B_MAU_TG = [[230, 230, 225], [214, 96, 77], [60, 120, 220], [200, 200, 200], [70, 170, 60], [35, 35, 35], [170, 120, 160]];
+const A2B_MAU = {duong: "#F0EEEA", do: "#E4B6A0", xanh: "#B0C4E6", sang: "#D8D3CC", cay: "#C4E2B2", vienNha: "#695C54", vienCay: "#8CBE76"};
+const A2B_LOP = [["duong", "Đường, sân bãi, đất trống"], ["do", "Nhà mái ngói, tôn đỏ"], ["xanh", "Nhà mái tôn xanh"], ["sang", "Nhà mái bằng, sáng, xám"], ["cay", "Tán cây xanh"]];
+const A2B_LOP_TG = ["đường, sân bãi, đất trống", "mái đỏ, nâu", "mái tôn xanh lam", "mái sáng", "cây", "bóng đổ", "mái xám"];
+const A2B_BUOC = [["0", "0. Ảnh đầu vào"], ["1", "1. Khảo sát màu (K-means 10 cụm)"], ["3", "3. Làm mờ Gauss"], ["3h", "3. Kênh H"], ["3s", "3. Kênh S"], ["3v", "3. Kênh V"],
+  ["4", "4. Phân loại theo luật ngưỡng"], ["5", "5. Siêu điểm ảnh SLIC"], ["6", "6. Bỏ phiếu theo siêu điểm ảnh"], ["7", "7. Gán bóng đổ"], ["7r", "7. Mật độ cây ρ"],
+  ["8", "8. Làm sạch hình thái học"], ["9", "9. Khối nhà, lấp lỗ, số hoá tay"], ["10", "10. Đa giác hoá"], ["11", "11. Bản đồ"]];
+const A2B_TS = [["", "Làm mờ", [["mo", "cửa sổ Gauss (px)"]]],
+  ["xam", "Mái xám", [["s", "S <"], ["v0", "V >"], ["v1", "V <"]]], ["bong", "Bóng đổ", [["v", "V <"]]], ["cay", "Cây", [["h0", "H ≥"], ["h1", "H ≤"], ["s", "S >"], ["v", "V <"]]],
+  ["sang", "Mái sáng", [["v", "V >"], ["s", "S <"]]], ["xanh", "Mái xanh lam", [["h0", "H ≥"], ["h1", "H ≤"], ["s", "S >"], ["v", "V >"]]],
+  ["do", "Mái đỏ, nâu", [["hLo", "H ≤"], ["hHi", "hoặc H ≥"], ["s", "S >"], ["v", "V >"]]],
+  ["slic", "SLIC", [["k", "số siêu điểm ảnh k"], ["m", "hệ số chặt m"], ["sigma", "σ"], ["lap", "số vòng lặp"]]],
+  ["phieu", "Bỏ phiếu", [["toi", "p cây + p bóng >"], ["cay", "p cây >"], ["doMax", "p mái đỏ <"], ["mai", "giữ mái khi p >"]]],
+  ["bong2", "Gán bóng", [["cs", "cửa sổ (px)"], ["cay", "mật độ cây >"]]],
+  ["mai", "Mái", [["dong", "đóng (px)"], ["mo", "mở (px)"], ["dt", "diện tích tối thiểu (px)"]]],
+  ["cay2", "Tán cây", [["dong", "đóng (px)"], ["mo", "mở (px)"], ["dt", "diện tích tối thiểu (px)"], ["sigma", "làm trơn σ"]]],
+  ["khoi", "Khối nhà", [["dong", "đóng (px)"], ["mo", "mở (px)"], ["dt", "diện tích tối thiểu (px)"], ["lo", "lấp lỗ dưới (px)"], ["loCay", "tỉ lệ cây trong lỗ <"], ["mo2", "mở sau khi lấp (px)"]]],
+  ["dg", "Đa giác hoá", [["dtMai", "mái từ (px)"], ["dtKhoi", "khối nhà từ (px)"], ["chuNhat", "độ chữ nhật >"], ["eps", "ε = hệ số × chu vi"], ["eMin", "ε ≥ (px)"], ["eMax", "ε ≤ (px)"]]]];
+const A2B_TOI_DA = 4.2e6, A2B_NEN_TU = 2.6e6, A2B_M_CHUAN = 0.28, A2B_N_CHUAN = 2163 * 1328;   // ngưỡng theo điểm ảnh của tài liệu: ảnh 2163 × 1328 cỡ mức 19 (≈ 0,28 m)
+function a2bHeSo(I) {                                    // hệ số cỡ: điểm ảnh chuẩn / điểm ảnh thật (chỉ ảnh có toạ độ)
+  if (!A2BU.o.coGian || !I || !I.g) return null; const m = I.g.res * Math.cos(I.lat * Math.PI / 180); return Math.max(0.2, Math.min(2, A2B_M_CHUAN / m)); }
+function a2bCoGian(ts, f, N) {                           // co các tham số kích thước theo f: cửa sổ × f (lẻ), diện tích × f², SLIC giữ cỡ siêu điểm ảnh
+  const o = A2B.tron(ts), le = v => Math.max(1, 2 * Math.round((v * f - 1) / 2) + 1), f2 = f * f;
+  o.mo = Math.max(3, le(o.mo)); o.slic.k = Math.max(50, Math.round(N / Math.pow(Math.sqrt(A2B_N_CHUAN / o.slic.k) * f, 2))); o.bong2.cs = le(o.bong2.cs);
+  ["dong", "mo"].forEach(k => { o.mai[k] = le(o.mai[k]); o.cay2[k] = le(o.cay2[k]); o.khoi[k] = le(o.khoi[k]); }); o.khoi.mo2 = le(o.khoi.mo2);
+  o.mai.dt *= f2; o.cay2.dt *= f2; o.khoi.dt *= f2; o.khoi.lo *= f2; o.dg.dtMai *= f2; o.dg.dtKhoi *= f2;
+  o.cay2.sigma *= f; o.dg.eMin *= f; o.dg.eMax *= f; o.kyHieu.buoc *= f; o.kyHieu.co = le(o.kyHieu.co); return o;
+}
+function a2bLuu() { ls("laymau_hp_a2b_v1", A2BU.o); ls("laymau_hp_a2b_ts_v1", A2BU.ts); }
+function a2bTT(s) { const e = a2b$("a2bTT"); if (e) e.textContent = s || ""; }
+function a2bTien(f) { const e = a2b$("a2bTien"); if (e) { e.hidden = f == null; e.firstChild.style.width = Math.round(100 * Math.max(0, Math.min(1, f || 0))) + "%"; } }
+function a2bNghi() { return new Promise(r => setTimeout(r, 0)); }
+function a2bDung(tok) { if (tok !== A2BU.tok) throw Object.assign(new Error("dừng"), {dung: true}); }
+
+/* ---------------- khung ảnh, ô bản đồ ---------------- */
+function a2bKhung(bb, z) {                                // khung điểm ảnh của mức z (Web Mercator) phủ bb
+  const res = 2 * XB_R / (256 * Math.pow(2, z)), e = 1e-6, px0 = Math.floor((bb[0] + XB_R) / res + e), px1 = Math.ceil((bb[2] + XB_R) / res - e), py0 = Math.floor((XB_R - bb[3]) / res + e), py1 = Math.ceil((XB_R - bb[1]) / res - e);   // e: biên khung nhìn ở mức nguyên trùng biên điểm ảnh
+  return {z, res, px0, py0, w: Math.max(1, px1 - px0), h: Math.max(1, py1 - py0), x0: -XB_R + px0 * res, y1: XB_R - py0 * res};
+}
+function a2bZ(bb) { if (A2BU.o.z !== "auto") return +A2BU.o.z; for (let z = 19; z >= 13; z--) { const k = a2bKhung(bb, z); if (k.w * k.h <= A2B_NEN_TU) return z; } return 13; }
+function a2bVung() { return tgVung(A2BU.o.vung); }
+function a2bCoHien() {
+  const e = a2b$("a2bCo"); if (!e) return; if (A2BU.o.nen === "tep") { e.textContent = ""; return; }
+  const V = a2bVung(), z = a2bZ(V.bb), k = a2bKhung(V.bb, z), lat = CORE.m2ll((V.bb[0] + V.bb[2]) / 2, (V.bb[1] + V.bb[3]) / 2)[1], m = k.res * Math.cos(lat * Math.PI / 180);
+  e.textContent = T("mức {z}: {w} × {h} điểm ảnh, {m} m/điểm ảnh", {z, w: k.w, h: k.h, m: m.toFixed(2)}) + (k.w * k.h > A2B_TOI_DA ? " · " + T("quá lớn: chọn vùng nhỏ hơn hoặc mức thấp hơn") : "");
+  e.classList.toggle("a2b-qua", k.w * k.h > A2B_TOI_DA);
+}
+function a2bLopNen() {                                    // lớp lấy ô ảnh
+  const o = A2BU.o;
+  if (o.nen === "now") return new WaybackLayer("now", {maxZoom: 21, maxNativeZoom: 19});
+  if (o.nen === "wb") { const r = REL.find(q => String(q[1]) === String(o.ban)) || REL[REL.length - 1]; return new WaybackLayer(r[1], {maxZoom: 21, maxNativeZoom: 19}); }
+  return typeof base !== "undefined" && base ? base : new WaybackLayer("now", {maxZoom: 21, maxNativeZoom: 19});
+}
+function a2bTenNen(l) {
+  if (l instanceof WaybackLayer) return l._rel === "now" ? T("Esri World Imagery (mới nhất)") : T("Esri World Imagery Wayback, bản {d}", {d: (REL.find(q => String(q[1]) === String(l._rel)) || ["?"])[0]});
+  const s = a2b$("selBase"); return s ? s.selectedOptions[0].textContent.trim() : T("ảnh nền");
+}
+async function a2bLayAnh(tok) {
+  if (A2BU.o.nen === "tep") { if (!A2BU.tep) throw new Error(T("chưa chọn tệp ảnh")); return A2BU.tep; }
+  const V = a2bVung(), z = a2bZ(V.bb), k = a2bKhung(V.bb, z);
+  if (k.w * k.h > A2B_TOI_DA) throw new Error(T("khung {w} × {h} điểm ảnh quá lớn (tối đa {m} triệu): chọn vùng nhỏ hơn hoặc mức phóng thấp hơn", {w: k.w, h: k.h, m: (A2B_TOI_DA / 1e6).toFixed(1)}));
+  const l = a2bLopNen(), cv = document.createElement("canvas"); cv.width = k.w; cv.height = k.h; const x = cv.getContext("2d");
+  const tx0 = Math.floor(k.px0 / 256), tx1 = Math.floor((k.px0 + k.w - 1) / 256), ty0 = Math.floor(k.py0 / 256), ty1 = Math.floor((k.py0 + k.h - 1) / 256), viec = []; let xong = 0, co = 0;
+  const n = (tx1 - tx0 + 1) * (ty1 - ty0 + 1);
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) viec.push(async () => {
+    if (tok !== A2BU.tok) return; let im = null; try { im = await xbO(l, {x: tx, y: ty, z}); } catch (e) { im = null; }
+    if (im && x) { x.drawImage(im, tx * 256 - k.px0, ty * 256 - k.py0, 256, 256); co++; }
+    xong++; a2bTien(xong / n); a2bTT(T("ghép ô ảnh nền: {i}/{n}", {i: xong, n}));
+  });
+  await xbHang(viec, 6); a2bDung(tok); a2bTien(null);
+  if (!co) throw new Error(T("không đọc được ô ảnh nào: ảnh nền này không cho đọc điểm ảnh (Google). Chọn «Esri mới nhất» hoặc một bản Wayback."));
+  let id; try { id = x.getImageData(0, 0, k.w, k.h); } catch (e) { throw new Error(T("trình duyệt không cho đọc điểm ảnh của ảnh nền này: chọn «Esri mới nhất» hoặc một bản Wayback.")); }
+  const g = {x0: k.x0, y1: k.y1, res: k.res, w: k.w, h: k.h, bb: [k.x0, k.y1 - k.h * k.res, k.x0 + k.w * k.res, k.y1]};
+  const N = k.w * k.h, vung = new Uint8Array(N); let thieu = 0;
+  for (let i = 0; i < N; i++) { vung[i] = id.data[i * 4 + 3] > 0 ? 1 : 0; if (!vung[i]) thieu++; }
+  if (A2BU.o.cat && V.mp && V.mp.length) {             // cắt theo ranh giới; toạ độ liên tục: điểm ảnh i phủ [i, i + 1)
+    const R = A2B.toDaGiac(V.mp.map(pg => pg.map(r => r.map(q => { const m = CORE.to3857(q[0], q[1]); return [(m[0] - g.x0) / g.res, (g.y1 - m[1]) / g.res]; }))), k.w, k.h);
+    for (let i = 0; i < N; i++) vung[i] &= R[i]; }
+  const p0 = CORE.m2ll(g.bb[0], g.bb[1]), p1 = CORE.m2ll(g.bb[2], g.bb[3]);
+  return {rgba: id.data, w: k.w, h: k.h, g, z, vung, thieu, nguon: a2bTenNen(l), ten: V.ten, bbLL: [p0[0], p0[1], p1[0], p1[1]], lat: (p0[1] + p1[1]) / 2};
+}
+function a2bTep(f) {                                      // ảnh chụp tải lên (không toạ độ)
+  return new Promise((ok, no) => { const u = URL.createObjectURL(f), im = new Image();
+    im.onload = () => { let w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, Math.sqrt(A2B_TOI_DA / (w * h))); w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+      const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); x.drawImage(im, 0, 0, w, h); URL.revokeObjectURL(u);
+      const id = x.getImageData(0, 0, w, h); ok({rgba: id.data, w, h, g: null, vung: null, nguon: f.name, ten: f.name}); };
+    im.onerror = () => no(new Error(T("không đọc được tệp ảnh"))); im.src = u; });
+}
+/* nhà OpenStreetMap trong khung (FlatGeobuf của bộ dữ liệu, không có thì Overpass khi khung nhỏ) */
+async function a2bOSMNha(bbLL) {
+  if (typeof osmDef !== "function") return [];
+  const def = osmDef("nha"), out = [], them = fs => fs.forEach(f => { const gm = f.geometry; if (!gm) return; (gm.type === "Polygon" ? [gm.coordinates] : gm.type === "MultiPolygon" ? gm.coordinates : []).forEach(pg => out.push(pg)); });
+  try {
+    if (def.duong_dan && typeof CORE.dataUrl === "function") { const url = CORE.dataUrl(CFG, def.duong_dan);
+      for (const o of osmO(bbLL)) them(await osmNapFgb("nha", url, o)); }
+    else { if ((bbLL[2] - bbLL[0]) * (bbLL[3] - bbLL[1]) > 0.02) throw new Error(T("khung quá rộng cho Overpass: phóng to thêm")); them(await osmNapOverpass("nha", bbLL)); }
+  } catch (e) { msg(T("không tải được nhà OpenStreetMap: {e}", {e: e.message || e}), "wa", 5000); return []; }
+  return out;
+}
+function a2bNhaPx(I) {                                     // nhà số hoá tay và nhà OSM -> toạ độ điểm ảnh của ảnh I
+  if (!I.g) return []; const g = I.g, P = q => { const m = CORE.to3857(q[0], q[1]); return [(m[0] - g.x0) / g.res, (g.y1 - m[1]) / g.res]; };
+  return A2BU.nha.map(r => [r.map(P)]).concat(A2BU.o.osm && I.osm ? I.osm.map(pg => pg.map(r => r.map(P))) : []);
+}
+
+/* ---------------- chạy quy trình ---------------- */
+async function a2bChay(tu) {
+  const tok = ++A2BU.tok; A2BU.chay = true; a2bNut(); const t0 = Date.now();
+  try {
+    if (!tu || !A2BU.anh) { a2bTT(T("lấy ảnh nền…")); A2BU.anh = await a2bLayAnh(tok); tu = 3; }
+    const I = A2BU.anh, w = I.w, h = I.h, N = w * h, f = a2bHeSo(I), ts = f ? a2bCoGian(A2BU.ts, f, N) : A2B.tron(A2BU.ts);
+    if (!A2BU.S || A2BU.S.I !== I) tu = Math.min(tu, 3);   // kết quả cũ thuộc ảnh khác: chạy lại từ đầu
+    let S = tu <= 3 ? {w, h, N, g: I.g, vung: I.vung, I} : A2BU.S; S.ts = ts;
+    const buoc = async (s, f) => { a2bTT(s); await a2bNghi(); a2bDung(tok); f(); };
+    if (tu <= 3) {
+      await buoc(T("③ làm mờ Gauss, đổi sang HSV…"), () => { S.rgb = A2B.rgb3(I.rgba, N); S.rgbM = A2B.moRGB(S.rgb, w, h, ts.mo); S.hsv = A2B.hsv(S.rgbM, N); });
+      await buoc(T("④ phân loại theo luật ngưỡng…"), () => { S.cls = A2B.phanLoai(S.hsv.H, S.hsv.S, S.hsv.V, N, ts); });
+      await buoc(T("⑤ SLIC: chuẩn bị…"), () => { S.st = A2B.slicTao(A2B.lab(S.rgb, N), w, h, ts); });
+      while (S.st.lap < S.st.lapMax) { a2bTT(T("⑤ SLIC: vòng {i}/{n}…", {i: S.st.lap + 1, n: S.st.lapMax})); a2bTien(S.st.lap / S.st.lapMax); await a2bNghi(); a2bDung(tok); A2B.slicLap(S.st); }
+      a2bTien(null);
+      await buoc(T("⑤ SLIC: gộp mảnh rời…"), () => { const r = A2B.slicXong(S.st); S.seg = r.seg; S.nSeg = r.n; delete S.st; });
+      await buoc(T("⑥ bỏ phiếu theo siêu điểm ảnh…"), () => { S.cl6 = A2B.boPhieu(S.seg, S.nSeg, S.cls, N, ts); });
+      await buoc(T("⑦ gán bóng đổ…"), () => { const r = A2B.ganBong(S.cl6, w, h, ts); S.cl7 = r.cl; S.rho = r.rho; S.sangCay = r.sangCay; S.sangDuong = r.sangDuong; });
+      await buoc(T("⑧ làm sạch hình thái học…"), () => { const r = A2B.lamSach(S.cl7, w, h, ts); S.mai = r.mai; S.cay = r.cay; });
+    }
+    if (A2BU.o.osm && I.g && !I.osm) { a2bTT(T("tải nhà OpenStreetMap…")); I.osm = await a2bOSMNha(I.bbLL); a2bDung(tok); }
+    await buoc(T("⑨ khối nhà, lấp lỗ, số hoá tay…"), () => { const th = a2bNhaPx(I), r = A2B.khoiNha(S.mai, S.cl7, w, h, ts, th.length ? th : null);
+      S.khoi = r.khoi; S.lap = r.lap; S.nLo = r.nLo; S.dtLo = r.dtLo; S.tay = r.tay; S.dtTay = r.dtTay; S.nTay = A2BU.nha.length; S.nOSM = A2BU.o.osm && I.osm ? I.osm.length : 0; });
+    await buoc(T("⑩ đa giác hoá ranh giới nhà…"), () => { S.dg = {khoi: A2B.daGiacHoa(S.khoi, w, h, ts.dg.dtKhoi, ts), mai: {1: A2B.daGiacHoa(S.mai[1], w, h, ts.dg.dtMai, ts), 2: A2B.daGiacHoa(S.mai[2], w, h, ts.dg.dtMai, ts)}}; });
+    await buoc(T("⑪ vẽ bản đồ…"), () => { S.kyHieu = A2B.kyHieuCay(S.cay, w, h, ts); S.lop = A2B.lopCuoi(S); S.tk = A2B.thongKe(S.lop, N); });
+    S.ms = Date.now() - t0; S.f = f; A2BU.S = S; A2BU.cv = {}; a2bTT(T("xong: {w} × {h} điểm ảnh, {s} s", {w, h, s: (S.ms / 1000).toFixed(1)}));
+    a2bKQ();
+  } catch (e) { if (e.dung) a2bTT(T("đã dừng")); else { a2bTT(T("lỗi: {e}", {e: e.message || String(e)})); msg(e.message || String(e), "er", 6000); } }
+  finally { if (tok === A2BU.tok) { A2BU.chay = false; a2bNut(); a2bTien(null); } }
+}
+
+/* ---------------- ảnh từng bước ---------------- */
+function a2bCanvasRGBA(d, w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); if (x) { const im = x.createImageData(w, h); im.data.set(d); x.putImageData(im, 0, 0); } return c; }
+function a2bNgoai(S, d) { if (!S.vung) return d; for (let i = 0; i < S.N; i++) if (!S.vung[i]) { d[i * 4] = (d[i * 4] + 255 * 2) / 3; d[i * 4 + 1] = (d[i * 4 + 1] + 255 * 2) / 3; d[i * 4 + 2] = (d[i * 4 + 2] + 255 * 2) / 3; } return d; }
+function a2bTu3(S, src) { const d = new Uint8ClampedArray(S.N * 4); for (let i = 0; i < S.N; i++) { d[i * 4] = src[i * 3]; d[i * 4 + 1] = src[i * 3 + 1]; d[i * 4 + 2] = src[i * 3 + 2]; d[i * 4 + 3] = 255; } return d; }
+function a2bBangMau(S, cl, P) { const d = new Uint8ClampedArray(S.N * 4); for (let i = 0; i < S.N; i++) { const c = P[cl[i]] || [255, 255, 255]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; } return d; }
+function a2bHex(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function a2bVeBuoc(k) {
+  const S = A2BU.S; if (!S) return null; if (A2BU.cv[k]) return A2BU.cv[k];
+  const w = S.w, h = S.h, N = S.N; let d = null;
+  if (k === "0") d = a2bTu3(S, S.rgb);
+  else if (k === "1") { const km = a2bKM(); const P = km.cum.reduce((o, c) => { o[c.k] = c.rgb; return o; }, {}), dd = new Uint8ClampedArray(km.w * km.h * 4);
+    for (let i = 0; i < km.w * km.h; i++) { const c = P[km.nhan[i]]; dd[i * 4] = c[0]; dd[i * 4 + 1] = c[1]; dd[i * 4 + 2] = c[2]; dd[i * 4 + 3] = 255; } return (A2BU.cv[k] = a2bCanvasRGBA(dd, km.w, km.h)); }
+  else if (k === "3") d = a2bTu3(S, S.rgbM);
+  else if (k === "3h" || k === "3s" || k === "3v") { const a = k === "3h" ? S.hsv.H : k === "3s" ? S.hsv.S : S.hsv.V, f = k === "3h" ? 255 / 179 : 1; d = new Uint8ClampedArray(N * 4); for (let i = 0; i < N; i++) { const v = a[i] * f; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } }
+  else if (k === "4") d = a2bBangMau(S, S.cls, A2B_MAU_TG);
+  else if (k === "6") d = a2bBangMau(S, S.cl6, A2B_MAU_TG);
+  else if (k === "7") d = a2bBangMau(S, S.cl7, A2B_MAU_TG);
+  else if (k === "5") { d = a2bTu3(S, S.rgb); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if ((x < w - 1 && S.seg[i] !== S.seg[i + 1]) || (y < h - 1 && S.seg[i] !== S.seg[i + w])) { d[i * 4] = 255; d[i * 4 + 1] = 220; d[i * 4 + 2] = 0; } } }
+  else if (k === "7r") { const lut = typeof gsLut === "function" ? gsLut("viridis") : null; d = new Uint8ClampedArray(N * 4); for (let i = 0; i < N; i++) { const q = Math.round(255 * S.rho[i]); if (lut) { d[i * 4] = lut[q * 3]; d[i * 4 + 1] = lut[q * 3 + 1]; d[i * 4 + 2] = lut[q * 3 + 2]; } else d[i * 4] = d[i * 4 + 1] = q; d[i * 4 + 3] = 255; } }
+  else if (k === "8") { d = new Uint8ClampedArray(N * 4); for (let i = 0; i < N; i++) { const c = S.mai[1][i] ? A2B_MAU_TG[1] : S.mai[2][i] ? A2B_MAU_TG[2] : S.mai[3][i] ? A2B_MAU_TG[3] : S.cay[i] ? A2B_MAU_TG[4] : A2B_MAU_TG[0]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; } }
+  else if (k === "9") { d = new Uint8ClampedArray(N * 4); for (let i = 0; i < N; i++) { const c = S.tay && S.tay[i] && !S.mai[1][i] && !S.mai[2][i] && !S.mai[3][i] ? [240, 150, 200] : S.lap[i] ? [240, 200, 60] : S.khoi[i] ? [165, 150, 140] : S.cay[i] ? [205, 230, 195] : [240, 238, 234]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; } }
+  else if (k === "10") { const c = a2bCanvasRGBA(a2bNgoai(S, a2bTu3(S, S.rgb)), w, h), x = c.getContext("2d");
+    if (x) { const ve = (ds, mau, lw) => ds.forEach(dg => { x.beginPath(); dg.pts.forEach((p, j) => (j ? x.lineTo(p[0] + 0.5, p[1] + 0.5) : x.moveTo(p[0] + 0.5, p[1] + 0.5))); x.closePath(); x.strokeStyle = mau; x.lineWidth = lw; x.stroke();
+      x.fillStyle = "#fff"; dg.pts.forEach(p => x.fillRect(p[0] - 1, p[1] - 1, 3, 3)); });
+      ve(S.dg.khoi, "#ffe600", 2); ve(S.dg.mai[1], "#ff3b30", 1.5); ve(S.dg.mai[2], "#2f80ed", 1.5); }
+    return (A2BU.cv[k] = c); }
+  else return (A2BU.cv[k] = a2bBanDo(S));
+  return (A2BU.cv[k] = a2bCanvasRGBA(a2bNgoai(S, d), w, h));
+}
+function a2bKM() {                                         // K-means 10 cụm trên ảnh thu nhỏ (≈ 180 000 điểm ảnh)
+  const S = A2BU.S, I = S.I; if (S.km) return S.km; const k = Math.min(1, Math.sqrt(180000 / S.N)), w2 = Math.max(1, Math.round(S.w * k)), h2 = Math.max(1, Math.round(S.h * k));
+  const r = A2B.kmeans(A2B.thuNho(I.rgba, S.w, S.h, w2, h2), w2 * h2, 10, 4, 7); return (S.km = {cum: r.cum, nhan: r.nhan, w: w2, h: h2});
+}
+function a2bBanDo(S) {                                     // bước 11: vẽ ở khung gấp đôi rồi thu về (mượt viền như INTER_AREA)
+  const w = S.w, h = S.h, F = 2, big = document.createElement("canvas"); big.width = w * F; big.height = h * F; const x = big.getContext("2d");
+  const out = document.createElement("canvas"); out.width = w; out.height = h; if (!x) return out;
+  const nen = new Uint8ClampedArray(S.N * 4), cd = a2bHex(A2B_MAU.duong), cc = a2bHex(A2B_MAU.cay);
+  for (let i = 0; i < S.N; i++) { const c = S.cay[i] ? cc : cd; nen[i * 4] = c[0]; nen[i * 4 + 1] = c[1]; nen[i * 4 + 2] = c[2]; nen[i * 4 + 3] = 255; }
+  x.imageSmoothingEnabled = true; x.drawImage(a2bCanvasRGBA(nen, w, h), 0, 0, w * F, h * F);
+  const C = A2B.nhan(S.cay, w, h, true), dau = {}; for (let i = 0; i < S.N; i++) { const l = C.L[i]; if (l && dau[l] == null) dau[l] = i; }
+  x.strokeStyle = A2B_MAU.vienCay; x.lineWidth = 2; x.lineJoin = "round";
+  for (let l = 1; l <= C.n; l++) { const p = A2B.doBien(C.L, l, w, h, dau[l]); if (p.length < 3) continue; x.beginPath(); p.forEach((q, j) => (j ? x.lineTo((q[0] + 0.5) * F, (q[1] + 0.5) * F) : x.moveTo((q[0] + 0.5) * F, (q[1] + 0.5) * F))); x.closePath(); x.stroke(); }
+  (S.kyHieu || []).forEach(q => { x.beginPath(); x.arc(q[0] * F, q[1] * F, 7, 0, 2 * Math.PI); x.stroke(); x.beginPath(); x.moveTo(q[0] * F, q[1] * F + 7); x.lineTo(q[0] * F, q[1] * F + 12); x.stroke(); });
+  const da = (dg, fill, stroke, lw) => { x.beginPath(); dg.pts.forEach((p, j) => (j ? x.lineTo((p[0] + 0.5) * F, (p[1] + 0.5) * F) : x.moveTo((p[0] + 0.5) * F, (p[1] + 0.5) * F))); x.closePath();
+    if (fill) { x.fillStyle = fill; x.fill(); } if (stroke) { x.strokeStyle = stroke; x.lineWidth = lw; x.stroke(); } };
+  S.dg.khoi.forEach(dg => da(dg, A2B_MAU.sang, null, 0));
+  S.dg.mai[1].forEach(dg => da(dg, A2B_MAU.do, A2B_MAU.vienNha, 2)); S.dg.mai[2].forEach(dg => da(dg, A2B_MAU.xanh, A2B_MAU.vienNha, 2));
+  S.dg.khoi.forEach(dg => da(dg, null, A2B_MAU.vienNha, 4));
+  if (S.vung) { const ng = new Uint8ClampedArray(S.N * 4); for (let i = 0; i < S.N; i++) if (!S.vung[i]) { ng[i * 4] = ng[i * 4 + 1] = ng[i * 4 + 2] = 255; ng[i * 4 + 3] = 170; } x.drawImage(a2bCanvasRGBA(ng, w, h), 0, 0, w * F, h * F); }
+  const o = out.getContext("2d"); if (o) { o.imageSmoothingEnabled = true; o.imageSmoothingQuality = "high"; o.drawImage(big, 0, 0, w, h); }
+  return out;
+}
+
+/* ---------------- kết quả: xem trước, lớp phủ, đa giác, bảng ---------------- */
+function a2bLL(g, px, py) { const ll = CORE.m2ll(g.x0 + (px + 0.5) * g.res, g.y1 - (py + 0.5) * g.res); return [+ll[0].toFixed(7), +ll[1].toFixed(7)]; }
+function a2bBounds(g) { const a = CORE.m2ll(g.bb[0], g.bb[1]), b = CORE.m2ll(g.bb[2], g.bb[3]); return [[a[1], a[0]], [b[1], b[0]]]; }
+function a2bPx2(S) { return S.g ? Math.pow(S.g.res * Math.cos(S.I.lat * Math.PI / 180), 2) : null; }
+function a2bPhu() {
+  if (A2BU.lop) { map.removeLayer(A2BU.lop); A2BU.lop = null; }
+  const S = A2BU.S; if (!S || !S.g || !A2BU.o.phu || a2b$("a2bP").hidden) return;
+  const c = a2bVeBuoc(A2BU.o.buoc === "1" ? "0" : A2BU.o.buoc); let u = ""; try { u = c.toDataURL("image/png"); } catch (e) { return; }
+  A2BU.lop = L.imageOverlay(u, a2bBounds(S.g), {opacity: +A2BU.o.mo, interactive: false, pmIgnore: true}).addTo(map);
+}
+function a2bDacTrung(S) {                                  // các đa giác (lon, lat) kèm thuộc tính
+  const g = S.g, k2 = a2bPx2(S), fs = [], f = (dg, lop) => { const r = dg.pts.map(p => a2bLL(g, p[0], p[1])); r.push(r[0]);
+    fs.push({type: "Feature", geometry: {type: "Polygon", coordinates: [r]}, properties: {lop, kieu: dg.kieu === "hcn" ? "hinh_chu_nhat" : "douglas_peucker", so_dinh: dg.pts.length, so_dinh_goc: dg.goc, do_chu_nhat: +dg.chuNhat.toFixed(3), dien_tich_m2: k2 ? +(dg.dt * k2).toFixed(1) : null}}); };
+  S.dg.khoi.forEach(d => f(d, "khoi_nha")); S.dg.mai[1].forEach(d => f(d, "mai_do")); S.dg.mai[2].forEach(d => f(d, "mai_xanh"));
+  return fs;
+}
+function a2bVec() {
+  if (A2BU.vecLop) { map.removeLayer(A2BU.vecLop); A2BU.vecLop = null; }
+  const S = A2BU.S; if (!S || !S.g || !A2BU.o.vec || a2b$("a2bP").hidden) return;
+  const st = {khoi_nha: {color: A2B_MAU.vienNha, weight: 2.5, fill: false}, mai_do: {color: A2B_MAU.vienNha, weight: 1, fillColor: A2B_MAU.do, fillOpacity: 0.85}, mai_xanh: {color: A2B_MAU.vienNha, weight: 1, fillColor: A2B_MAU.xanh, fillOpacity: 0.85}};
+  A2BU.vecLop = L.geoJSON({type: "FeatureCollection", features: a2bDacTrung(S)}, {pmIgnore: true, style: f => st[f.properties.lop],
+    onEachFeature: (f, l) => l.bindTooltip(`${T({khoi_nha: "khối nhà", mai_do: "mái đỏ", mai_xanh: "mái xanh"}[f.properties.lop])} · ${f.properties.dien_tich_m2 != null ? f.properties.dien_tich_m2 + " m²" : ""} · ${f.properties.so_dinh} ${T("đỉnh")}`, {sticky: true})}).addTo(map);
+}
+function a2bVeNhaLop() {
+  if (A2BU.nhaLop) { map.removeLayer(A2BU.nhaLop); A2BU.nhaLop = null; }
+  if (!A2BU.nha.length || a2b$("a2bP").hidden) { a2bSoNha(); return; }
+  A2BU.nhaLop = L.layerGroup(A2BU.nha.map(r => L.polygon(r.map(q => [q[1], q[0]]), {color: "#c2185b", weight: 2, dashArray: "5,4", fill: false, pmIgnore: true}))).addTo(map); a2bSoNha();
+}
+function a2bSoNha() { const e = a2b$("a2bSoNha"); if (e) e.textContent = A2BU.nha.length ? T("{n} nhà số hoá tay", {n: A2BU.nha.length}) : ""; }
+function a2bXemTruoc() {
+  const S = A2BU.S, cv = a2b$("a2bCv"); if (!S || !cv) return; const k = A2BU.o.buoc, c = a2bVeBuoc(k);
+  cv.width = c.width; cv.height = c.height; const x = cv.getContext("2d"); if (x) { x.imageSmoothingEnabled = k === "11" || k === "0" || k === "3" || k === "10"; x.drawImage(c, 0, 0); }
+  const g = a2b$("a2bGiai"); if (!g) return;
+  if (k === "1") { const km = a2bKM(); g.innerHTML = `<div class="a2b-mau">${km.cum.map(c2 => `<div><i style="background:rgb(${c2.rgb.join(",")})"></i>${(100 * c2.ti).toFixed(1)} %<br><span class="mu">(${c2.rgb.join(", ")})</span></div>`).join("")}</div>`; }
+  else if (["4", "6", "7"].includes(k)) g.innerHTML = `<div class="leg">${A2B_LOP_TG.map((t, i) => `<span><i style="background:rgb(${A2B_MAU_TG[i].join(",")})"></i>${i} – ${esc(T(t))}</span>`).join("")}</div>`;
+  else if (k === "9") g.innerHTML = `<div class="leg"><span><i style="background:rgb(165,150,140)"></i>${esc(T("khối nhà nhận tự động"))}</span><span><i style="background:rgb(240,200,60)"></i>${esc(T("lỗ được lấp"))}</span><span><i style="background:rgb(240,150,200)"></i>${esc(T("thêm do số hoá tay, nhà OSM"))}</span></div>`;
+  else if (k === "11" || k === "10" || k === "8") g.innerHTML = a2bChuGiai(S);
+  else g.innerHTML = "";
+}
+function a2bChuGiai(S) {
+  const k2 = a2bPx2(S), tk = S.tk, M = [A2B_MAU.duong, A2B_MAU.do, A2B_MAU.xanh, A2B_MAU.sang, A2B_MAU.cay];
+  return `<table class="a2b-tk"><tr><th></th><th>${esc(T("lớp"))}</th><th class="so">%</th>${k2 ? `<th class="so">${esc(T("ha"))}</th>` : ""}</tr>` +
+    [1, 2, 3, 4, 0].map(i => `<tr><td><i class="a2b-sw" style="background:${M[i]}"></i></td><td>${esc(T(A2B_LOP[i][1]))}</td><td class="so">${(100 * tk.ti[i]).toFixed(1)}</td>${k2 ? `<td class="so">${(tk.n[i] * k2 / 1e4).toFixed(2)}</td>` : ""}</tr>`).join("") + "</table>";
+}
+function a2bKQ() {
+  const S = A2BU.S, e = a2b$("a2bKQ"); if (!e) return; if (!S) { e.hidden = true; return; } e.hidden = false;
+  const nHcn = S.dg.khoi.concat(S.dg.mai[1], S.dg.mai[2]).filter(d => d.kieu === "hcn").length, nDg = S.dg.khoi.length + S.dg.mai[1].length + S.dg.mai[2].length;
+  const goc = S.dg.khoi.concat(S.dg.mai[1], S.dg.mai[2]).reduce((s, d) => s + d.goc, 0), sau = S.dg.khoi.concat(S.dg.mai[1], S.dg.mai[2]).reduce((s, d) => s + d.pts.length, 0);
+  a2b$("a2bTom").innerHTML = esc(T("Ảnh: {n}, {w} × {h} điểm ảnh{m}. {s} siêu điểm ảnh; bóng → cây {a} %, → đường {b} %; {lo} lỗ được lấp ({dl} điểm ảnh); {t} nhà số hoá tay, {o} nhà OSM (thêm {dt} điểm ảnh); {dg} đa giác ({hc} hình chữ nhật), {g} → {sa} đỉnh.", {
+    n: S.I.nguon, w: S.w, h: S.h, m: S.g ? ", " + (Math.sqrt(a2bPx2(S))).toFixed(2) + " m/" + T("điểm ảnh") : "", s: S.nSeg, a: (100 * S.sangCay / S.N).toFixed(1), b: (100 * S.sangDuong / S.N).toFixed(1),
+    lo: S.nLo, dl: S.dtLo, t: S.nTay || 0, o: S.nOSM || 0, dt: S.dtTay, dg: nDg, hc: nHcn, g: goc, sa: sau}) + (S.f ? " " + T("Tham số kích thước nhân {f} theo cỡ điểm ảnh (SLIC k = {k}).", {f: S.f.toFixed(2), k: S.ts.slic.k}) : ""));
+  ["a2bXGeo", "a2bXTif", "a2bVec"].forEach(id => { const b = a2b$(id); if (b) b.disabled = !S.g; });
+  a2bXemTruoc(); a2bPhu(); a2bVec();
+}
+
+/* ---------------- xuất ---------------- */
+function a2bTenTep(them) { return `anh_thanh_ban_do_${(typeof tenTep313 === "function" ? tenTep313((A2BU.S && A2BU.S.I.ten) || "vung") : "vung")}${them ? "_" + them : ""}_${stamp()}`; }
+function a2bKhungXuat(S) {                                 // bản đồ có tiêu đề, chú giải, thống kê, mũi tên bắc, thước tỉ lệ
+  const m = a2bVeBuoc("11"), pad = 18, W = Math.max(m.width + 2 * pad, 640), k2 = a2bPx2(S), lh = 22, H0 = 58, Hl = 30 + 5 * lh + 54;
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H0 + m.height + Hl + 2 * pad; const x = cv.getContext("2d"); if (!x) return cv;
+  x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height); x.fillStyle = "#111"; x.font = "bold 18px sans-serif"; x.fillText(T("Bản đồ lớp phủ từ ảnh vệ tinh"), pad, 28);
+  x.font = "12.5px sans-serif"; x.fillStyle = "#475467"; x.fillText([S.I.ten, S.I.nguon, new Date().toISOString().slice(0, 10)].filter(Boolean).join(" · "), pad, 48);
+  const mx = pad, my = H0; x.drawImage(m, mx, my); x.strokeStyle = "#333"; x.lineWidth = 1; x.strokeRect(mx + 0.5, my + 0.5, m.width - 1, m.height - 1);
+  const ax = mx + m.width - 26, ay = my + 14; x.beginPath(); x.moveTo(ax, ay); x.lineTo(ax + 8, ay + 22); x.lineTo(ax, ay + 16); x.lineTo(ax - 8, ay + 22); x.closePath(); x.fillStyle = "#111"; x.fill();
+  x.font = "bold 13px sans-serif"; x.fillText("N", ax - 5, ay + 38);
+  if (k2) { const t = XH.thuocTiLe(Math.sqrt(k2), Math.min(220, m.width * 0.3)), y = my + m.height - 16; x.fillStyle = "rgba(255,255,255,0.85)"; x.fillRect(mx + 8, y - 16, t.px + 12, 24); x.fillStyle = "#111"; x.fillRect(mx + 14, y, t.px, 4); x.font = "11px sans-serif"; x.fillText(t.nhan, mx + 14, y - 4); }
+  let y = my + m.height + 26; x.font = "bold 13px sans-serif"; x.fillStyle = "#111"; x.fillText(T("Chú giải"), pad, y); y += 8;
+  const M = [A2B_MAU.duong, A2B_MAU.do, A2B_MAU.xanh, A2B_MAU.sang, A2B_MAU.cay];
+  [1, 2, 3, 4, 0].forEach(i => { y += lh; x.fillStyle = M[i]; x.fillRect(pad, y - 13, 26, 16); x.strokeStyle = i === 4 ? A2B_MAU.vienCay : A2B_MAU.vienNha; x.lineWidth = i === 0 ? 0.5 : 1.5; x.strokeRect(pad + 0.5, y - 12.5, 25, 15);
+    x.fillStyle = "#111"; x.font = "12.5px sans-serif"; x.fillText(T(A2B_LOP[i][1]), pad + 36, y); x.textAlign = "right";
+    x.fillText(`${(100 * S.tk.ti[i]).toFixed(1)} %` + (k2 ? `  ·  ${(S.tk.n[i] * k2 / 1e4).toFixed(2)} ${T("ha")}` : ""), Math.min(W - pad, pad + 470), y); x.textAlign = "left"; });
+  y += 26; x.font = "11px sans-serif"; x.fillStyle = "#475467";
+  x.fillText(T("Phân loại theo luật màu HSV, siêu điểm ảnh SLIC, hình thái học và đa giác hoá; không dùng học máy có huấn luyện. Tỉ lệ tính trên số điểm ảnh trong vùng."), pad, y);
+  x.fillText(T("Ảnh nền: {n}. Xuất từ Geoportal lớp phủ Hải Phòng.", {n: S.I.nguon}), pad, y + 15);
+  return cv;
+}
+async function a2bXuatPNG() { const S = A2BU.S; if (!S) return; const cv = a2bKhungXuat(S); download(a2bTenTep("ban_do") + ".png", new Blob([await bcaByte(cv, "png")]), "image/png"); }
+function a2bXuatGeo() {
+  const S = A2BU.S; if (!S || !S.g) return; const fs = a2bDacTrung(S), g = {x0: S.g.x0, y1: S.g.y1, res: S.g.res, w: S.w, h: S.h};
+  try { CORE.vectorize(S.cay, g, 1).forEach(pg => fs.push({type: "Feature", geometry: {type: "Polygon", coordinates: pg}, properties: {lop: "tan_cay", dien_tich_m2: +CORE.geodesicArea([pg]).toFixed(1)}})); } catch (e) { /* bỏ tán cây */ }
+  download(a2bTenTep("da_giac") + ".geojson", JSON.stringify({type: "FeatureCollection", features: fs}), "application/geo+json");
+}
+function a2bXuatTif() {
+  const S = A2BU.S; if (!S || !S.g) return; const mau = [a2bHex(A2B_MAU.duong), a2bHex(A2B_MAU.do), a2bHex(A2B_MAU.xanh), a2bHex(A2B_MAU.sang), a2bHex(A2B_MAU.cay)];
+  download(a2bTenTep("phan_loai") + ".tif", XH.tifGhi({w: S.w, h: S.h, bands: [S.lop], mau, res: S.g.res, x0: S.g.x0, y1: S.g.y1, epsg: 3857, nodata: 255}), "image/tiff");
+}
+function a2bXuatCSV() {
+  const S = A2BU.S; if (!S) return; const k2 = a2bPx2(S);
+  download(a2bTenTep("thong_ke") + ".csv", "﻿" + CORE.toCSV([0, 1, 2, 3, 4].map(i => ({ma: i, lop: A2B_LOP[i][0], ten: T(A2B_LOP[i][1]), so_diem_anh: S.tk.n[i], ti_le_pct: +(100 * S.tk.ti[i]).toFixed(3), dien_tich_ha: k2 ? +(S.tk.n[i] * k2 / 1e4).toFixed(4) : ""})), ["ma", "lop", "ten", "so_diem_anh", "ti_le_pct", "dien_tich_ha"]), "text/csv");
+}
+
+/* ---------------- lấy mẫu màu, số hoá tay ---------------- */
+function a2bMauTai(ll) {
+  const S = A2BU.S; if (!S || !S.g) return null; const m = CORE.to3857(ll.lng, ll.lat), px = Math.floor((m[0] - S.g.x0) / S.g.res), py = Math.floor((S.g.y1 - m[1]) / S.g.res);
+  if (px < 0 || py < 0 || px >= S.w || py >= S.h) return null; const r = A2B.mauTai(S.rgb, S.w, S.h, px, py, 6); r.x = px; r.y = py; return r;
+}
+function a2bVeNha() {
+  if (!map.pm) { msg(T("trình duyệt chưa có công cụ vẽ"), "wa", 3000); return; }
+  if (!A2BU.S || !A2BU.S.g) { msg(T("chạy một lần với ảnh nền có toạ độ trước, rồi số hoá nhà trên bản đồ"), "wa", 4000); return; }
+  A2BU.ve = true; map.pm.enableDraw("Polygon", {snappable: false, templineStyle: {color: "#c2185b"}, hintlineStyle: {color: "#c2185b", dashArray: [5, 5]}, pathOptions: {color: "#c2185b"}});
+  msg(T("nhấp các góc nhà trên bản đồ, nhấp lại điểm đầu để khép"), "ok", 4000);
+}
+map.on("pm:create", e => {
+  if (!A2BU.ve) return; A2BU.ve = false; try { map.pm.disableDraw(); } catch (x) { /* chưa bật */ }
+  const r = e.layer.getLatLngs()[0].map(p => [p.lng, p.lat]); map.removeLayer(e.layer); if (r.length < 3) return;
+  A2BU.nha.push(r); a2bVeNhaLop(); if (A2BU.S) a2bChay(9);
+});
+map.on("click", e => {
+  if (!A2BU.mau || a2b$("a2bP").hidden) return; const r = a2bMauTai(e.latlng), o = a2b$("a2bMauKQ"); if (!o) return;
+  if (!r) { o.textContent = T("điểm nằm ngoài ảnh"); return; }
+  if (A2BU.mauDau) map.removeLayer(A2BU.mauDau); A2BU.mauDau = L.circleMarker(e.latlng, {radius: 5, color: "#ff1744", weight: 2, fill: false, pmIgnore: true}).addTo(map);
+  o.innerHTML = `<i class="a2b-sw" style="background:rgb(${r.rgb.join(",")})"></i> x ${r.x}, y ${r.y} · RGB ${r.rgb.join(", ")} · HSV ${r.h}, ${r.s}, ${r.v} → ${esc(T(A2B_LOP_TG[r.lop]))}`;
+});
+
+/* ---------------- bảng điều khiển ---------------- */
+function a2bHTML() {
+  const o = A2BU.o, op = (v, ds) => ds.map(([k, t]) => `<option value="${esc(k)}"${String(v) === String(k) ? " selected" : ""}>${esc(t)}</option>`).join("");
+  const vs = typeof tgVungDS === "function" ? tgVungDS() : [["nhin", T("khung nhìn hiện tại"), "v"]], nh = (gp, ten) => { const q = vs.filter(x => x[2] === gp); return q.length ? `<optgroup label="${esc(ten)}">${op(o.vung, q.map(x => [x[0], x[1]]))}</optgroup>` : ""; };
+  const ts = A2B.tron(A2BU.ts);
+  const tsHTML = A2B_TS.map(([gp, ten, ks]) => `<div class="a2b-ts"><b>${esc(T(ten))}</b>${ks.map(([k, nh2]) => `<label>${esc(T(nh2))} <input type="number" step="any" data-ts="${gp}.${k}" value="${gp ? ts[gp][k] : ts[k]}"></label>`).join("")}</div>`).join("");
+  return `<div class="vg-dau"><b>${esc(T("Ảnh vệ tinh thành bản đồ"))}</b><span style="margin-left:auto"></span><button id="a2bThu" type="button" title="${esc(T("thu gọn / mở rộng bảng"))}">–</button><button id="a2bDong" type="button" title="${esc(T("đóng"))}">×</button>
+      <span class="mu" id="a2bTT"></span><div id="a2bTien" hidden><i></i></div></div>
+    <div id="a2bBody">
+      <div class="mu sm">${esc(T("Chuyển ảnh vệ tinh độ phân giải cao thành bản đồ lớp phủ dạng vector bằng xử lý ảnh cổ điển, không học máy: luật màu HSV, siêu điểm ảnh SLIC, hình thái học, đa giác hoá nhà (hình chữ nhật bao nhỏ nhất hoặc Douglas–Peucker)."))}</div>
+      <div class="vg-o">
+        <span>${esc(T("Vùng ảnh"))}</span><select id="a2bVung">${nh("v", T("Vùng"))}${nh("x", T("Xã, phường"))}</select>
+        <span>${esc(T("Ảnh nền"))}</span><select id="a2bNen">${op(o.nen, [["nen", T("ảnh nền đang xem")], ["now", T("Esri mới nhất")], ["wb", T("Esri Wayback (chọn bản)")], ["tep", T("tải ảnh chụp lên (không toạ độ)")]])}</select>
+        <span${o.nen === "wb" ? "" : " hidden"} data-a2b="wb">${esc(T("Bản Wayback"))}</span><select id="a2bBan"${o.nen === "wb" ? "" : " hidden"} data-a2b="wb">${op(o.ban || (REL[REL.length - 1] || [0, ""])[1], REL.slice().reverse().map(q => [q[1], q[0]]))}</select>
+        <span${o.nen === "tep" ? "" : " hidden"} data-a2b="tep">${esc(T("Tệp ảnh"))}</span><span${o.nen === "tep" ? "" : " hidden"} data-a2b="tep"><input type="file" id="a2bTep" accept="image/*"></span>
+        <span data-a2b="z">${esc(T("Mức phóng"))}</span><span data-a2b="z"><select id="a2bZ">${op(o.z, [["auto", T("tự chọn (≤ 2,6 triệu điểm ảnh)")], ["16", "16"], ["17", "17"], ["18", "18"], ["19", "19"]])}</select> <span id="a2bCo" class="mu sm"></span></span>
+        <span data-a2b="z"></span><label data-a2b="z"><input type="checkbox" id="a2bCat"${o.cat ? " checked" : ""}> ${esc(T("chỉ tính trong ranh giới vùng"))}</label>
+        <span data-a2b="z"></span><label data-a2b="z" title="${esc(T("ngưỡng của quy trình gốc tính theo điểm ảnh của ảnh cỡ 0,28 m; ảnh thô hơn thì cửa sổ co theo tỉ lệ, diện tích theo bình phương tỉ lệ"))}"><input type="checkbox" id="a2bCoGian"${o.coGian ? " checked" : ""}> ${esc(T("co kích thước tham số theo cỡ điểm ảnh (chuẩn 0,28 m, mức 19)"))}</label>
+        <span>${esc(T("Nhà"))}</span><span><label><input type="checkbox" id="a2bOSM"${o.osm ? " checked" : ""}> ${esc(T("thêm nhà OpenStreetMap"))}</label>
+          <button type="button" id="a2bVeNhaB" title="${esc(T("vẽ đa giác nhà trên bản đồ; thêm vào khối nhà"))}">✏ ${esc(T("số hoá nhà"))}</button><button type="button" id="a2bXoaNha" title="${esc(T("xoá các nhà số hoá tay"))}">×</button> <span id="a2bSoNha" class="mu sm"></span></span>
+      </div>
+      <div class="row"><button type="button" id="a2bChayB" class="on">▶ ${esc(T("Lấy ảnh và chạy"))}</button><button type="button" id="a2bLaiB" title="${esc(T("chạy lại với tham số mới trên ảnh đã lấy"))}">↻ ${esc(T("Chạy lại"))}</button><button type="button" id="a2bDungB" hidden>${esc(T("Dừng"))}</button></div>
+      <details id="a2bTSW"><summary>${esc(T("Tham số (luật ngưỡng, SLIC, hình thái học, đa giác hoá)"))}</summary><div class="a2b-tsw">${tsHTML}</div>
+        <div class="row"><button type="button" id="a2bMacB">${esc(T("về tham số mặc định"))}</button><span class="mu sm">${esc(T("H, S, V theo thang OpenCV (H 0–179, S và V 0–255); cỡ tính theo điểm ảnh."))}</span></div></details>
+      <div id="a2bKQ" hidden>
+        <div class="sm" id="a2bTom"></div>
+        <div class="row"><select id="a2bBuoc">${op(o.buoc, A2B_BUOC.map(([k, t]) => [k, T(t)]))}</select>
+          <label><input type="checkbox" id="a2bPhu"${o.phu ? " checked" : ""}> ${esc(T("phủ lên bản đồ"))}</label> <input type="range" id="a2bMo" min="0.2" max="1" step="0.05" value="${o.mo}" style="width:80px">
+          <label><input type="checkbox" id="a2bVec"${o.vec ? " checked" : ""}> ${esc(T("đa giác trên bản đồ"))}</label></div>
+        <div id="a2bKhungXem"><canvas id="a2bCv" width="10" height="10"></canvas></div>
+        <div id="a2bGiai" class="sm"></div>
+        <div class="row"><label><input type="checkbox" id="a2bMau"> 🎯 ${esc(T("lấy mẫu màu (nhấp trên bản đồ)"))}</label></div><div id="a2bMauKQ" class="sm mu"></div>
+        <div class="row"><button type="button" id="a2bXPng">${esc(T("Bản đồ PNG"))}</button><button type="button" id="a2bXGeo">GeoJSON</button><button type="button" id="a2bXTif">GeoTIFF</button><button type="button" id="a2bXCsv">CSV</button></div>
+      </div>
+    </div>`;
+}
+function a2bNut() { const c = A2BU.chay; ["a2bChayB", "a2bLaiB"].forEach(id => { const b = a2b$(id); if (b) b.disabled = c; }); const s = a2b$("a2bDungB"); if (s) s.hidden = !c; }
+function a2bGan() {
+  const P = a2b$("a2bP"), o = A2BU.o;
+  a2b$("a2bDong").onclick = () => a2bMo(false);
+  a2b$("a2bThu").onclick = () => { const b = a2b$("a2bBody"); b.hidden = !b.hidden; a2b$("a2bThu").textContent = b.hidden ? "+" : "–"; };
+  const doi = (id, k, f) => { const e = a2b$(id); if (e) e.onchange = () => { o[k] = e.type === "checkbox" ? e.checked : e.value; a2bLuu(); if (f) f(); }; };
+  doi("a2bVung", "vung", () => { A2BU.anh = null; a2bCoHien(); });
+  doi("a2bNen", "nen", () => { A2BU.anh = null; P.querySelectorAll("[data-a2b]").forEach(e => { const k = e.dataset.a2b; e.hidden = k === "wb" ? o.nen !== "wb" : k === "tep" ? o.nen !== "tep" : o.nen === "tep"; }); a2bCoHien(); });
+  doi("a2bBan", "ban", () => { A2BU.anh = null; }); doi("a2bZ", "z", () => { A2BU.anh = null; a2bCoHien(); }); doi("a2bCat", "cat", () => { A2BU.anh = null; });
+  doi("a2bOSM", "osm", () => { if (A2BU.S) a2bChay(9); }); doi("a2bCoGian", "coGian");
+  doi("a2bBuoc", "buoc", () => { a2bXemTruoc(); a2bPhu(); }); doi("a2bPhu", "phu", a2bPhu); doi("a2bVec", "vec", a2bVec);
+  a2b$("a2bMo").oninput = () => { o.mo = +a2b$("a2bMo").value; if (A2BU.lop) A2BU.lop.setOpacity(o.mo); a2bLuu(); };
+  a2b$("a2bTep").onchange = async () => { const f = a2b$("a2bTep").files[0]; if (!f) return; try { A2BU.tep = await a2bTep(f); A2BU.anh = null; a2bTT(T("đã nạp ảnh {w} × {h}", {w: A2BU.tep.w, h: A2BU.tep.h})); } catch (e) { msg(e.message, "er", 4000); } };
+  a2b$("a2bChayB").onclick = () => { A2BU.anh = null; a2bChay(0); };
+  a2b$("a2bLaiB").onclick = () => a2bChay(A2BU.anh ? 3 : 0);
+  a2b$("a2bDungB").onclick = () => { A2BU.tok++; A2BU.chay = false; a2bNut(); a2bTT(T("đã dừng")); };
+  a2b$("a2bVeNhaB").onclick = a2bVeNha;
+  a2b$("a2bXoaNha").onclick = () => { A2BU.nha = []; a2bVeNhaLop(); if (A2BU.S) a2bChay(9); };
+  a2b$("a2bMacB").onclick = () => { A2BU.ts = {}; a2bLuu(); const ts = A2B.tron({}); P.querySelectorAll("[data-ts]").forEach(e => { const [gp, k] = e.dataset.ts.split("."); e.value = gp ? ts[gp][k] : ts[k]; }); };
+  P.querySelectorAll("[data-ts]").forEach(e => { e.onchange = () => { const [gp, k] = e.dataset.ts.split("."), v = parseFloat(e.value); if (!isFinite(v)) return; if (gp) { A2BU.ts[gp] = A2BU.ts[gp] || {}; A2BU.ts[gp][k] = v; } else A2BU.ts[k] = v; a2bLuu(); }; });
+  a2b$("a2bMau").onchange = () => { A2BU.mau = a2b$("a2bMau").checked; if (!A2BU.mau && A2BU.mauDau) { map.removeLayer(A2BU.mauDau); A2BU.mauDau = null; } };
+  a2b$("a2bXPng").onclick = a2bXuatPNG; a2b$("a2bXGeo").onclick = a2bXuatGeo; a2b$("a2bXTif").onclick = a2bXuatTif; a2b$("a2bXCsv").onclick = a2bXuatCSV;
+  if (window.L && L.DomEvent) { L.DomEvent.disableClickPropagation(P); L.DomEvent.disableScrollPropagation(P); }
+  a2bNut(); a2bCoHien(); a2bSoNha();
+}
+function a2bVe() { const P = a2b$("a2bP"); if (!P) return; P.innerHTML = a2bHTML(); a2bGan(); a2bKQ(); }
+function a2bMo(on) {
+  const P = a2b$("a2bP"); P.hidden = on === false ? true : on === true ? false : !P.hidden;
+  const b = a2b$("bA2B"); if (b) b.classList.toggle("on", !P.hidden);
+  if (P.hidden) { [A2BU.lop, A2BU.vecLop, A2BU.nhaLop, A2BU.mauDau].forEach(l => { if (l) map.removeLayer(l); }); A2BU.lop = A2BU.vecLop = A2BU.nhaLop = A2BU.mauDau = null; A2BU.mau = false; return; }
+  a2bVe(); a2bVeNhaLop();
+}
+(function a2bTao() {
+  const st = document.createElement("style");
+  st.textContent = `#a2bP{width:520px}#a2bP .vg-dau{flex-wrap:wrap;row-gap:2px}#a2bTT{order:9;flex:1 0 100%;font-size:11px}#a2bTT:empty{display:none}
+    #a2bTien{order:10;flex:1 0 100%;height:3px;background:#dfe5ec;border-radius:2px;overflow:hidden}#a2bTien i{display:block;height:100%;width:0;background:#0b63ce;transition:width .2s}
+    #a2bKhungXem{max-height:46vh;overflow:auto;border:1px solid #e4e7ec;border-radius:6px;margin:4px 0;background:#f9fafb}#a2bCv{max-width:100%;display:block;image-rendering:auto}
+    #a2bP .a2b-tsw{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:6px 0}#a2bP .a2b-ts{border:1px solid #eef0f3;border-radius:6px;padding:4px 6px;font-size:11.5px}
+    #a2bP .a2b-ts b{display:block;margin-bottom:2px}#a2bP .a2b-ts label{display:flex;justify-content:space-between;gap:4px;margin:1px 0}#a2bP .a2b-ts input{width:62px}
+    #a2bP .a2b-mau{display:flex;flex-wrap:wrap;gap:6px;font-size:11px}#a2bP .a2b-mau div{width:64px;text-align:center}#a2bP .a2b-mau i{display:block;height:26px;border-radius:4px;border:1px solid #bbb}
+    #a2bP .leg{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:11px;margin:3px 0}#a2bP .leg i,#a2bP .a2b-sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:3px;border:1px solid rgba(0,0,0,.25)}
+    #a2bP table.a2b-tk td.so,#a2bP table.a2b-tk th.so{text-align:right;font-variant-numeric:tabular-nums}#a2bCo.a2b-qua{color:#b42318}`;
+  document.head.appendChild(st);
+  (document.getElementById("map") || document.body).insertAdjacentHTML("beforeend", `<div id="a2bP" class="pn27" hidden data-noi18n></div>`);
+  const gs = document.getElementById("bGS");
+  if (gs && !document.getElementById("bA2B")) gs.insertAdjacentHTML("afterend", `<button id="bA2B" type="button" data-noi18n><svg class="ic" aria-hidden="true"><use href="#ic-in"/></svg><span></span></button>`);
+  const b = document.getElementById("bA2B"); if (b) { b.onclick = () => a2bMo(); b.querySelector("span").textContent = T("Ảnh → bản đồ"); b.title = T("Chuyển ảnh vệ tinh độ phân giải cao thành bản đồ lớp phủ dạng vector (luật màu, siêu điểm ảnh, hình thái học, đa giác hoá nhà)"); }
+  map.on("moveend", () => { if (!a2b$("a2bP").hidden && A2BU.o.vung === "nhin") a2bCoHien(); });
+})();
+
+/* =============================== ② CỬA SỔ VỪA MÀN HÌNH ĐIỆN THOẠI =============================== */
+const PN_DT = ".pn27,#cdP,#s2oP,#xgP,#osmP,#ngP,#plP,#tkP";
+(function pnDienThoai() {
+  const P = ":is(.pn27,#cdP,#s2oP,#xgP,#osmP,#ngP,#plP,#tkP)", st = document.createElement("style");
+  st.textContent = `@media (max-width: 760px){
+  ${P}{left:4px!important;right:4px!important;top:4px!important;width:auto!important;max-width:none!important;max-height:calc(100% - 128px)!important;box-sizing:border-box;overflow:auto;z-index:1150!important}
+  ${P} select,${P} input:not([type=checkbox]):not([type=radio]):not([type=range]),${P} textarea,dialog select,dialog input:not([type=checkbox]):not([type=radio]):not([type=range]),dialog textarea{max-width:100%;min-width:0;box-sizing:border-box}
+  ${P} select,dialog select{max-width:min(100%,calc(100vw - 36px))!important}
+  ${P} table,dialog table{display:block;max-width:100%;overflow-x:auto}
+  ${P} .vg-o,dialog .vg-o{grid-template-columns:minmax(64px,38%) minmax(0,1fr)!important}
+  ${P} img,${P} svg,${P} canvas,dialog img,dialog svg,dialog canvas{max-width:100%}
+  ${P} label,dialog label{white-space:normal!important}
+  ${P} .row,dialog .row{flex-wrap:wrap}
+  ${P} *,dialog *{min-width:0}
+  dialog{width:calc(100vw - 10px)!important;max-width:calc(100vw - 10px)!important;max-height:calc(100dvh - 16px);padding:8px;box-sizing:border-box;overflow:auto}
+  #a2bP .a2b-tsw{grid-template-columns:1fr 1fr}
+}`;
+  document.head.appendChild(st);
+  const PN = {cu: null}, mobi = () => (typeof isMobile === "function" ? isMobile() : window.innerWidth <= 760);
+  const coBang = () => [...document.querySelectorAll(PN_DT)].some(e => !e.hidden && e.id !== "luoiP" && getComputedStyle(e).display !== "none");
+  const xet = () => {                                     // mở bảng nổi: tấm dưới về mức thấp nhất; đóng hết: trả mức cũ
+    if (!mobi() || typeof sheet !== "function") return; const co = coBang();
+    if (co && PN.cu == null) { PN.cu = document.body.dataset.sheet || "mid"; if (PN.cu !== "min") sheet("min"); }
+    else if (!co && PN.cu != null) { const c = PN.cu; PN.cu = null; if (document.body.dataset.sheet === "min" && c !== "min") sheet(c); }
+  };
+  const mo = new MutationObserver(xet);
+  const gan = () => document.querySelectorAll(PN_DT).forEach(e => { if (!e.__pnDT) { e.__pnDT = 1; mo.observe(e, {attributes: true, attributeFilter: ["hidden", "style", "class"]}); } });
+  gan(); setTimeout(gan, 1500);                            // bảng tạo muộn
+  window.pnDTXet = xet; window.pnDTTT = PN;
+})();
+const _setLang327 = setLang;
+setLang = function (l) { _setLang327(l); const b = document.getElementById("bA2B"); if (b) { b.querySelector("span").textContent = T("Ảnh → bản đồ"); b.title = T("Chuyển ảnh vệ tinh độ phân giải cao thành bản đồ lớp phủ dạng vector (luật màu, siêu điểm ảnh, hình thái học, đa giác hoá nhà)"); }
+  if (a2b$("a2bP") && !a2b$("a2bP").hidden) a2bVe(); };

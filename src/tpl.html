@@ -1198,6 +1198,8 @@ svg.ic{width:15px;height:15px;flex:none;margin-right:5px;fill:none;stroke:curren
     <li><b>Nguồn trực tuyến cho mọi công cụ (3.24)</b>: lõi đọc của Giám sát toàn diện (Sentinel-2, Landsat, HLS, MODIS 09A1/13Q1/11A2, Sentinel-1 RTC, Sentinel-3 OLCI, Sentinel-5P) nay dùng chung cho mọi công cụ, ở mọi vùng trên Trái Đất. Hồi quy chỉ số: thêm các nguồn này và chỉ số theo nguồn (dB radar, nhiệt độ MODIS, diệp lục OLCI, NO₂…), với Sentinel-3/5P mỗi lần quan sát là trung vị một tháng; mặt nước ổn định theo MNDWI, VV &lt; −16 dB hoặc NDVI &lt; 0; thẻ «Tại điểm» đọc đúng nguồn đã chọn; nút ngưỡng theo phân bố (1σ / 2σ) cho chỉ số ở đơn vị bất kỳ. Phát hiện thay đổi và Xu hướng nhiều năm: chọn được mọi nguồn trực tuyến (ảnh trung vị năm, đặt được tháng, mây). Phân loại và Chọn vùng: nhóm đặc trưng trực tuyến theo từng nguồn (các băng và chỉ số chính của ảnh tổng hợp năm). Lớp phủ: ESA WorldCover (2020, 2021) và Esri LULC (2017–2023) đọc trực tuyến cho mọi vùng, dùng được cả ở Hồi quy và Thay đổi. Ở «Vùng nghiên cứu», vùng ngoài bộ dữ liệu không còn công cụ bị khoá, có thêm Giám sát.</li>
     <li><b>Đa giác vùng trong Google Earth (3.25)</b>: nút 🌍 ở từng dòng bảng «Vùng biến động», trong chi tiết vùng và phía trên bảng (mọi vùng đang hiện) chép đa giác dạng KML (cả lỗ, nhiều mảnh, màu giảm/tăng, mô tả có diện tích, tâm, điểm đại diện, hệ số góc, thời điểm biến động, và bảng thuộc tính) rồi lần đầu mở Google Earth đúng khung vùng. Trong Google Earth: mở một dự án, hoặc «Local KML editor» → «Create new KML file», bấm Ctrl+V (hoặc Edit → Paste); bấm đúp tên vùng để bay tới và xem ảnh lịch sử. Các lần sau geoportal chỉ chép, Shift + bấm thì mở tab mới. Nút KML tải tệp (mọi vùng hoặc một vùng) cho Google Earth Pro, QGIS. Vùng nghiên cứu cũng có nút này.</li>
     <li><b>Bằng chứng ảnh vệ tinh trước – sau (3.26)</b>: tích các vùng ở đầu dòng bảng «Vùng biến động» (hoặc mở chi tiết một vùng) rồi bấm «🖼 Bằng chứng ảnh». Mỗi vùng thành một tấm hình: ảnh vệ tinh trước và sau cắt quanh vùng, viền vùng, thước tỉ lệ, mũi tên bắc, ngày chụp; có thể thêm hàng chỉ số theo thang màu, hàng ảnh nền độ phân giải cao Esri Wayback trước – sau và đồ thị chuỗi của vùng. Mốc ảnh: quanh thời điểm biến động (cảnh rõ nhất ngay trước và ngay sau), đầu kỳ – cuối kỳ (ảnh tổng hợp năm) hoặc hai ngày tự chọn. Tổ hợp băng: màu thật, hồng ngoại màu giả, SWIR, đô thị, đất – nước, radar, tự chọn R, G, B, hoặc một chỉ số; kéo giãn chung cho hai ảnh. Đổi tổ hợp băng chỉ vẽ lại, không đọc lại ảnh. Xuất PNG/JPEG; nhiều vùng hoặc kèm GeoTIFF thì thành ZIP có bảng CSV.</li>
+    <li><b>Ảnh vệ tinh thành bản đồ (3.27)</b>: nút «Ảnh → bản đồ» trong nhóm Phân tích. Chọn vùng (khung nhìn, vùng đã vẽ, xã) và ảnh nền (ảnh nền đang xem, Esri mới nhất, một bản Esri Wayback, hoặc tải một ảnh chụp lên); trang ghép ô ảnh ở mức phóng 17–19 đúng khung vùng nên có toạ độ, cỡ điểm ảnh và diện tích thật. Quy trình xử lý ảnh cổ điển, không học máy: làm mờ Gauss, đổi sang HSV, phân loại theo luật ngưỡng (cây, mái đỏ, mái tôn xanh, mái sáng, mái xám, bóng đổ), siêu điểm ảnh SLIC và bỏ phiếu, gán bóng đổ theo mật độ cây xung quanh, làm sạch hình thái học, khối nhà và lấp lỗ, đa giác hoá ranh giới nhà (hình chữ nhật bao nhỏ nhất hoặc Douglas–Peucker), ký hiệu cây. Xem ảnh từng bước trên bảng và phủ lên bản đồ; chỉnh mọi ngưỡng; nhấp bản đồ để lấy mẫu màu (RGB, HSV, luật nào); số hoá tay nhà còn sót và thêm nhà OpenStreetMap làm khung. Xuất bản đồ PNG có chú giải, thống kê, mũi tên bắc, thước tỉ lệ; đa giác GeoJSON; GeoTIFF phân loại; CSV.</li>
+    <li><b>Điện thoại (3.27)</b>: mọi bảng nổi và hộp thoại vừa bề ngang màn hình, ô chọn và bảng số liệu không tràn; khi mở một bảng nổi, tấm dưới tự thu xuống để bảng dùng gần hết chiều cao, đóng bảng thì trả lại như cũ.</li>
     <li><b>GeoTIFF</b>: 255 là không có dữ liệu (khai báo nodata), 254 là không quy đổi được sang chú giải đã chọn; kèm tệp .qml cùng tên để QGIS hiện đúng màu và tên lớp.</li>
     <li><b>Độ trong suốt, kích thước</b>: bảng ảnh nền có mục độ trong suốt cho mọi lớp đang hiện; kéo mép bảng điều khiển, cột phải, dải dưới bản đồ để đổi cỡ (nhấp đúp để về mặc định); kéo góc dưới phải của các bảng nổi.</li>
     <li><b>Điện thoại</b>: bảng điều khiển là ngăn kéo dưới màn hình; chạm thanh trên cùng để thu gọn, mở vừa, mở hết, hoặc kéo lên xuống. Nút 🗂 mở ảnh nền và lớp đối chiếu, ⓘ bật thông tin điểm, ☰ đổi cỡ ngăn kéo. Trong chọn vùng, nút "− Loại trừ" thay cho Shift+nhấp; giữ lâu lên một mảng để xoá nhanh.</li>
@@ -2517,7 +2519,7 @@ const NOW = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/
 const ATTR = "Esri World Imagery, Wayback; Copernicus Sentinel-2";
 /*__WAYBACK__*/
 
-const VERSION = "3.26";
+const VERSION = "3.27";
 const KEY_STATE = "laymau_hp_state_v1", KEY_CFG = "laymau_hp_cfg_v1";
 const $ = id => document.getElementById(id);
 function ls(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || "null"); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
@@ -3725,6 +3727,8 @@ function setLang(l) {
 /*__V324__*/
 /*__V325__*/
 /*__V326__*/
+/*__A2BCORE__*/
+/*__V327__*/
 /*__PWA__*/
 </script>
 </body>

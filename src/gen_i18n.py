@@ -711,6 +711,11 @@ _co = {r[0] for r in R}
 R = R + [r for r in R326 if r[0] not in _co]             # bản 3.26: bằng chứng ảnh vệ tinh trước – sau cho vùng biến động
 for L_, (moc, them) in HELP326.items():
     h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
+from gen_i18n_v327 import R327, HELP327
+_co = {r[0] for r in R}
+R = R + [r for r in R327 if r[0] not in _co]             # bản 3.27: ảnh vệ tinh thành bản đồ; cửa sổ vừa điện thoại
+for L_, (moc, them) in HELP327.items():
+    h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
 out = {"ru": {}, "en": {}}
 for vi, ru, en in R:
     out["ru"][vi] = ru; out["en"][vi] = en
