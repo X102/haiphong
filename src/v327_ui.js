@@ -31,6 +31,20 @@ const A2B_TS = [["", "Làm mờ", [["mo", "cửa sổ Gauss (px)"]]],
   ["khoi", "Khối nhà", [["dong", "đóng (px)"], ["mo", "mở (px)"], ["dt", "diện tích tối thiểu (px)"], ["lo", "lấp lỗ dưới (px)"], ["loCay", "tỉ lệ cây trong lỗ <"], ["mo2", "mở sau khi lấp (px)"]]],
   ["dg", "Đa giác hoá", [["dtMai", "mái từ (px)"], ["dtKhoi", "khối nhà từ (px)"], ["chuNhat", "độ chữ nhật >"], ["eps", "ε = hệ số × chu vi"], ["eMin", "ε ≥ (px)"], ["eMax", "ε ≤ (px)"]]]];
 const A2B_TOI_DA = 4.2e6, A2B_NEN_TU = 2.6e6, A2B_M_CHUAN = 0.28, A2B_N_CHUAN = 2163 * 1328;   // ngưỡng theo điểm ảnh của tài liệu: ảnh 2163 × 1328 cỡ mức 19 (≈ 0,28 m)
+const A2B_CH = {toiDa: A2B_TOI_DA, loi: 1400, le: 128, xem: 4.2e6, dai: 4e6};   // 3.28.1: ảnh lớn hơn toiDa chia phần (lõi ≤ loi, lề le điểm ảnh); xem trước thu về ≤ xem; ghép ảnh nền theo dải ≤ dai điểm ảnh
+function a2bTran() {                                      // số điểm ảnh tối đa giữ được trong bộ nhớ (lúc cao nhất ≈ 35 byte mỗi điểm ảnh)
+  if (A2B_CH.tran) return A2B_CH.tran;
+  const nv = navigator, mem = nv.deviceMemory, dd = (typeof isMobile === "function" && isMobile()) || /Android|iPhone|iPad|Mobile/i.test(nv.userAgent || "");
+  let t = mem == null ? (dd ? 8e6 : 24e6) : mem >= 8 ? 32e6 : mem >= 4 ? 16e6 : 6e6; if (dd) t = Math.min(t, 12e6); return t;
+}
+function a2bChiaO(w, h) {                                 // lưới phần: lõi ≤ loi × loi chia đều, mỗi phần = lõi + lề (cắt ở biên ảnh)
+  const C = A2B_CH, nx = Math.ceil(w / C.loi), ny = Math.ceil(h / C.loi), cw = Math.ceil(w / nx), ch = Math.ceil(h / ny), ds = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const cx0 = i * cw, cy0 = j * ch, cx1 = Math.min(w, cx0 + cw), cy1 = Math.min(h, cy0 + ch), x0 = Math.max(0, cx0 - C.le), y0 = Math.max(0, cy0 - C.le);
+    ds.push({x0, y0, w: Math.min(w, cx1 + C.le) - x0, h: Math.min(h, cy1 + C.le) - y0, cx0, cy0, cx1, cy1}); }
+  return ds;
+}
+function a2bZVua(bb, z) { for (let q = z - 1; q >= 13; q--) { const k = a2bKhung(bb, q); if (k.w * k.h <= a2bTran()) return q; } return 13; }   // mức lớn nhất còn vừa bộ nhớ
 function a2bHeSo(I) {                                    // hệ số cỡ: điểm ảnh chuẩn / điểm ảnh thật (chỉ ảnh có toạ độ)
   if (!A2BU.o.coGian || !I || !I.g) return null; const m = I.g.res * Math.cos(I.lat * Math.PI / 180); return Math.max(0.2, Math.min(2, A2B_M_CHUAN / m)); }
 function a2bCoGian(ts, f, N) {                           // co các tham số kích thước theo f: cửa sổ × f (lẻ), diện tích × f², SLIC giữ cỡ siêu điểm ảnh
@@ -55,9 +69,11 @@ function a2bZ(bb) { if (A2BU.o.z !== "auto") return +A2BU.o.z; for (let z = 19; 
 function a2bVung() { return tgVung(A2BU.o.vung); }
 function a2bCoHien() {
   const e = a2b$("a2bCo"); if (!e) return; if (A2BU.o.nen === "tep") { e.textContent = ""; return; }
-  const V = a2bVung(), z = a2bZ(V.bb), k = a2bKhung(V.bb, z), lat = CORE.m2ll((V.bb[0] + V.bb[2]) / 2, (V.bb[1] + V.bb[3]) / 2)[1], m = k.res * Math.cos(lat * Math.PI / 180);
-  e.textContent = T("mức {z}: {w} × {h} điểm ảnh, {m} m/điểm ảnh", {z, w: k.w, h: k.h, m: m.toFixed(2)}) + (k.w * k.h > A2B_TOI_DA ? " · " + T("quá lớn: chọn vùng nhỏ hơn hoặc mức thấp hơn") : "");
-  e.classList.toggle("a2b-qua", k.w * k.h > A2B_TOI_DA);
+  const V = a2bVung(), z = a2bZ(V.bb), k = a2bKhung(V.bb, z), lat = CORE.m2ll((V.bb[0] + V.bb[2]) / 2, (V.bb[1] + V.bb[3]) / 2)[1], m = k.res * Math.cos(lat * Math.PI / 180), N = k.w * k.h, tran = a2bTran();
+  e.textContent = T("mức {z}: {w} × {h} điểm ảnh, {m} m/điểm ảnh", {z, w: k.w, h: k.h, m: m.toFixed(2)}) +
+    (N > tran ? " · " + T("vượt sức bộ nhớ máy này (tối đa khoảng {t} triệu điểm ảnh): chọn mức {z2} hoặc vùng nhỏ hơn", {t: (tran / 1e6).toFixed(tran < 1e7 ? 1 : 0), z2: a2bZVua(V.bb, z)})
+      : N > A2B_CH.toiDa ? " · " + T("sẽ chia thành {n} phần, xử lý lần lượt rồi ghép lại", {n: a2bChiaO(k.w, k.h).length}) : "");
+  e.classList.toggle("a2b-qua", N > tran);
 }
 function a2bLopNen() {                                    // lớp lấy ô ảnh
   const o = A2BU.o;
@@ -71,31 +87,38 @@ function a2bTenNen(l) {
 }
 async function a2bLayAnh(tok) {
   if (A2BU.o.nen === "tep") { if (!A2BU.tep) throw new Error(T("chưa chọn tệp ảnh")); return A2BU.tep; }
-  const V = a2bVung(), z = a2bZ(V.bb), k = a2bKhung(V.bb, z);
-  if (k.w * k.h > A2B_TOI_DA) throw new Error(T("khung {w} × {h} điểm ảnh quá lớn (tối đa {m} triệu): chọn vùng nhỏ hơn hoặc mức phóng thấp hơn", {w: k.w, h: k.h, m: (A2B_TOI_DA / 1e6).toFixed(1)}));
-  const l = a2bLopNen(), cv = document.createElement("canvas"); cv.width = k.w; cv.height = k.h; const x = cv.getContext("2d");
-  const tx0 = Math.floor(k.px0 / 256), tx1 = Math.floor((k.px0 + k.w - 1) / 256), ty0 = Math.floor(k.py0 / 256), ty1 = Math.floor((k.py0 + k.h - 1) / 256), viec = []; let xong = 0, co = 0;
-  const n = (tx1 - tx0 + 1) * (ty1 - ty0 + 1);
-  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) viec.push(async () => {
-    if (tok !== A2BU.tok) return; let im = null; try { im = await xbO(l, {x: tx, y: ty, z}); } catch (e) { im = null; }
-    if (im && x) { x.drawImage(im, tx * 256 - k.px0, ty * 256 - k.py0, 256, 256); co++; }
-    xong++; a2bTien(xong / n); a2bTT(T("ghép ô ảnh nền: {i}/{n}", {i: xong, n}));
-  });
-  await xbHang(viec, 6); a2bDung(tok); a2bTien(null);
+  const V = a2bVung(), z = a2bZ(V.bb), k = a2bKhung(V.bb, z), N0 = k.w * k.h, tran = a2bTran();
+  if (N0 > tran) throw new Error(T("khung {w} × {h} điểm ảnh ({n} triệu) vượt sức bộ nhớ máy này (tối đa khoảng {t} triệu): chọn mức {z2} hoặc vùng nhỏ hơn", {w: k.w, h: k.h, n: (N0 / 1e6).toFixed(1), t: (tran / 1e6).toFixed(tran < 1e7 ? 1 : 0), z2: a2bZVua(V.bb, z)}));
+  const l = a2bLopNen(), rgba = new Uint8ClampedArray(N0 * 4);
+  const tx0 = Math.floor(k.px0 / 256), tx1 = Math.floor((k.px0 + k.w - 1) / 256), ty0 = Math.floor(k.py0 / 256), ty1 = Math.floor((k.py0 + k.h - 1) / 256);
+  const n = (tx1 - tx0 + 1) * (ty1 - ty0 + 1), hang = N0 <= A2B_CH.toiDa ? ty1 - ty0 + 1 : Math.max(1, Math.floor(A2B_CH.dai / (k.w * 256)));   // ảnh lớn: ghép theo dải
+  let xong = 0, co = 0;
+  for (let a = ty0; a <= ty1; a += hang) {
+    const b = Math.min(ty1, a + hang - 1), y0 = Math.max(k.py0, a * 256), y1 = Math.min(k.py0 + k.h, (b + 1) * 256), cv = document.createElement("canvas"); cv.width = k.w; cv.height = y1 - y0;
+    const x = cv.getContext("2d"), viec = [], co0 = co;
+    for (let ty = a; ty <= b; ty++) for (let tx = tx0; tx <= tx1; tx++) viec.push(async () => {
+      if (tok !== A2BU.tok) return; let im = null; try { im = await xbO(l, {x: tx, y: ty, z}); } catch (e) { im = null; }
+      if (im && x) { x.drawImage(im, tx * 256 - k.px0, ty * 256 - y0, 256, 256); co++; }
+      xong++; a2bTien(xong / n); a2bTT(T("ghép ô ảnh nền: {i}/{n}", {i: xong, n}));
+    });
+    await xbHang(viec, 6); a2bDung(tok);
+    if (co > co0) { let id; try { id = x.getImageData(0, 0, k.w, y1 - y0); } catch (e) { throw new Error(T("trình duyệt không cho đọc điểm ảnh của ảnh nền này: chọn «Esri mới nhất» hoặc một bản Wayback.")); }
+      rgba.set(id.data.length === (y1 - y0) * k.w * 4 ? id.data : id.data.subarray(0, (y1 - y0) * k.w * 4), (y0 - k.py0) * k.w * 4); }
+  }
+  a2bTien(null);
   if (!co) throw new Error(T("không đọc được ô ảnh nào: ảnh nền này không cho đọc điểm ảnh (Google). Chọn «Esri mới nhất» hoặc một bản Wayback."));
-  let id; try { id = x.getImageData(0, 0, k.w, k.h); } catch (e) { throw new Error(T("trình duyệt không cho đọc điểm ảnh của ảnh nền này: chọn «Esri mới nhất» hoặc một bản Wayback.")); }
   const g = {x0: k.x0, y1: k.y1, res: k.res, w: k.w, h: k.h, bb: [k.x0, k.y1 - k.h * k.res, k.x0 + k.w * k.res, k.y1]};
   const N = k.w * k.h, vung = new Uint8Array(N); let thieu = 0;
-  for (let i = 0; i < N; i++) { vung[i] = id.data[i * 4 + 3] > 0 ? 1 : 0; if (!vung[i]) thieu++; }
+  for (let i = 0; i < N; i++) { vung[i] = rgba[i * 4 + 3] > 0 ? 1 : 0; if (!vung[i]) thieu++; }
   if (A2BU.o.cat && V.mp && V.mp.length) {             // cắt theo ranh giới; toạ độ liên tục: điểm ảnh i phủ [i, i + 1)
     const R = A2B.toDaGiac(V.mp.map(pg => pg.map(r => r.map(q => { const m = CORE.to3857(q[0], q[1]); return [(m[0] - g.x0) / g.res, (g.y1 - m[1]) / g.res]; }))), k.w, k.h);
     for (let i = 0; i < N; i++) vung[i] &= R[i]; }
   const p0 = CORE.m2ll(g.bb[0], g.bb[1]), p1 = CORE.m2ll(g.bb[2], g.bb[3]);
-  return {rgba: id.data, w: k.w, h: k.h, g, z, vung, thieu, nguon: a2bTenNen(l), ten: V.ten, bbLL: [p0[0], p0[1], p1[0], p1[1]], lat: (p0[1] + p1[1]) / 2};
+  return {rgba, w: k.w, h: k.h, g, z, vung, thieu, nguon: a2bTenNen(l), ten: V.ten, bbLL: [p0[0], p0[1], p1[0], p1[1]], lat: (p0[1] + p1[1]) / 2};
 }
 function a2bTep(f) {                                      // ảnh chụp tải lên (không toạ độ)
   return new Promise((ok, no) => { const u = URL.createObjectURL(f), im = new Image();
-    im.onload = () => { let w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, Math.sqrt(A2B_TOI_DA / (w * h))); w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+    im.onload = () => { let w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, Math.sqrt(a2bTran() / (w * h))); w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
       const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); x.drawImage(im, 0, 0, w, h); URL.revokeObjectURL(u);
       const id = x.getImageData(0, 0, w, h); ok({rgba: id.data, w, h, g: null, vung: null, nguon: f.name, ten: f.name}); };
     im.onerror = () => no(new Error(T("không đọc được tệp ảnh"))); im.src = u; });
@@ -120,12 +143,14 @@ function a2bNhaPx(I) {                                     // nhà số hoá tay
 async function a2bChay(tu) {
   const tok = ++A2BU.tok; A2BU.chay = true; a2bNut(); const t0 = Date.now();
   try {
-    if (!tu || !A2BU.anh) { a2bTT(T("lấy ảnh nền…")); A2BU.anh = await a2bLayAnh(tok); tu = 3; }
+    if (!tu || !A2BU.anh) { A2BU.anh = null; if (A2BU.S && A2BU.S.N > A2B_CH.toiDa) { A2BU.S = null; A2BU.cv = {}; a2bKQ(); }   // ảnh lớn cũ: giải phóng trước khi lấy ảnh mới
+      a2bTT(T("lấy ảnh nền…")); A2BU.anh = await a2bLayAnh(tok); tu = 3; }
     const I = A2BU.anh, w = I.w, h = I.h, N = w * h, f = a2bHeSo(I), ts = f ? a2bCoGian(A2BU.ts, f, N) : A2B.tron(A2BU.ts);
     if (!A2BU.S || A2BU.S.I !== I) tu = Math.min(tu, 3);   // kết quả cũ thuộc ảnh khác: chạy lại từ đầu
     let S = tu <= 3 ? {w, h, N, g: I.g, vung: I.vung, I} : A2BU.S; S.ts = ts;
     const buoc = async (s, f) => { a2bTT(s); await a2bNghi(); a2bDung(tok); f(); };
-    if (tu <= 3) {
+    if (tu <= 3 && N > A2B_CH.toiDa) { if (A2BU.S && A2BU.S !== S) { A2BU.S = null; A2BU.cv = {}; } await a2bChayPhan(S, I, ts, tok); }   // ảnh lớn: ③–⑧ từng phần
+    else if (tu <= 3) {
       await buoc(T("③ làm mờ Gauss, đổi sang HSV…"), () => { S.rgb = A2B.rgb3(I.rgba, N); S.rgbM = A2B.moRGB(S.rgb, w, h, ts.mo); S.hsv = A2B.hsv(S.rgbM, N); });
       await buoc(T("④ phân loại theo luật ngưỡng…"), () => { S.cls = A2B.phanLoai(S.hsv.H, S.hsv.S, S.hsv.V, N, ts); });
       await buoc(T("⑤ SLIC: chuẩn bị…"), () => { S.st = A2B.slicTao(A2B.lab(S.rgb, N), w, h, ts); });
@@ -141,36 +166,88 @@ async function a2bChay(tu) {
       S.khoi = r.khoi; S.lap = r.lap; S.nLo = r.nLo; S.dtLo = r.dtLo; S.tay = r.tay; S.dtTay = r.dtTay; S.nTay = A2BU.nha.length; S.nOSM = A2BU.o.osm && I.osm ? I.osm.length : 0; });
     await buoc(T("⑩ đa giác hoá ranh giới nhà…"), () => { S.dg = {khoi: A2B.daGiacHoa(S.khoi, w, h, ts.dg.dtKhoi, ts), mai: {1: A2B.daGiacHoa(S.mai[1], w, h, ts.dg.dtMai, ts), 2: A2B.daGiacHoa(S.mai[2], w, h, ts.dg.dtMai, ts)}}; });
     await buoc(T("⑪ vẽ bản đồ…"), () => { S.kyHieu = A2B.kyHieuCay(S.cay, w, h, ts); S.lop = A2B.lopCuoi(S); S.tk = A2B.thongKe(S.lop, N); });
-    S.ms = Date.now() - t0; S.f = f; A2BU.S = S; A2BU.cv = {}; a2bTT(T("xong: {w} × {h} điểm ảnh, {s} s", {w, h, s: (S.ms / 1000).toFixed(1)}));
+    S.ms = Date.now() - t0; S.f = f; A2BU.S = S; A2BU.cv = {}; a2bTT(T("xong: {w} × {h} điểm ảnh, {s} s", {w, h, s: (S.ms / 1000).toFixed(1)}) + (S.phan > 1 ? " · " + T("{n} phần", {n: S.phan}) : ""));
     a2bKQ();
   } catch (e) { if (e.dung) a2bTT(T("đã dừng")); else { a2bTT(T("lỗi: {e}", {e: e.message || String(e)})); msg(e.message || String(e), "er", 6000); } }
   finally { if (tok === A2BU.tok) { A2BU.chay = false; a2bNut(); a2bTien(null); } }
 }
 
+/* ---------------- 3.28.1: ảnh lớn chia phần ---------------- */
+async function a2bChayPhan(S, I, ts, tok) {                 // bước ③–⑧ từng phần (lõi + lề), chép lõi vào ảnh lớn; ⑨–⑪ sau đó chạy trên cả ảnh
+  const w = S.w, h = S.h, N = S.N, ds = a2bChiaO(w, h), G = a2bLuoi(S), n2 = G.N, np = ds.length;
+  S.cl7 = new Uint8Array(N); S.mai = {1: new Uint8Array(N), 2: new Uint8Array(N), 3: new Uint8Array(N)}; S.cay = new Uint8Array(N);
+  S.pv = {rgbM: new Uint8Array(n2 * 3), H: new Uint8Array(n2), S: new Uint8Array(n2), V: new Uint8Array(n2), cls: new Uint8Array(n2), cl6: new Uint8Array(n2), B: new Uint8Array(n2), rho: new Uint8Array(n2)};
+  S.nSeg = 0; S.sangCay = 0; S.sangDuong = 0; S.phan = np;
+  for (let p = 0; p < np; p++) {
+    const o = ds[p], tw = o.w, th = o.h, tn = tw * th, Q = {}, ten = s2 => T("phần {i}/{n}", {i: p + 1, n: np}) + " · " + s2;
+    const tsP = Object.assign({}, ts, {slic: Object.assign({}, ts.slic, {k: Math.max(20, Math.round(ts.slic.k * tn / N))})});   // giữ cỡ siêu điểm ảnh như khi chạy cả ảnh
+    const buoc = async (s2, f) => { a2bTT(ten(s2)); a2bTien(p / np); await a2bNghi(); a2bDung(tok); f(); };
+    await buoc(T("③ làm mờ Gauss, đổi sang HSV…"), () => { const sub = new Uint8ClampedArray(tn * 4);
+      for (let y = 0; y < th; y++) sub.set(I.rgba.subarray(((o.y0 + y) * w + o.x0) * 4, ((o.y0 + y) * w + o.x0 + tw) * 4), y * tw * 4);
+      Q.rgb = A2B.rgb3(sub, tn); Q.rgbM = A2B.moRGB(Q.rgb, tw, th, tsP.mo); Q.hsv = A2B.hsv(Q.rgbM, tn); });
+    await buoc(T("④ phân loại theo luật ngưỡng…"), () => { Q.cls = A2B.phanLoai(Q.hsv.H, Q.hsv.S, Q.hsv.V, tn, tsP); });
+    await buoc(T("⑤ SLIC: chuẩn bị…"), () => { Q.st = A2B.slicTao(A2B.lab(Q.rgb, tn), tw, th, tsP); });
+    while (Q.st.lap < Q.st.lapMax) { a2bTT(ten(T("⑤ SLIC: vòng {i}/{n}…", {i: Q.st.lap + 1, n: Q.st.lapMax}))); a2bTien((p + 0.2 + 0.5 * Q.st.lap / Q.st.lapMax) / np); await a2bNghi(); a2bDung(tok); A2B.slicLap(Q.st); }
+    await buoc(T("⑤ SLIC: gộp mảnh rời…"), () => { const r = A2B.slicXong(Q.st); Q.seg = r.seg; Q.nSeg = r.n; delete Q.st; });
+    await buoc(T("⑥ bỏ phiếu theo siêu điểm ảnh…"), () => { Q.cl6 = A2B.boPhieu(Q.seg, Q.nSeg, Q.cls, tn, tsP); });
+    await buoc(T("⑦ gán bóng đổ…"), () => { const r = A2B.ganBong(Q.cl6, tw, th, tsP); Q.cl7 = r.cl; Q.rho = r.rho; });
+    await buoc(T("⑧ làm sạch hình thái học…"), () => { const r = A2B.lamSach(Q.cl7, tw, th, tsP); Q.mai = r.mai; Q.cay = r.cay; });
+    await buoc(T("ghép vào ảnh lớn…"), () => a2bGhepPhan(S, o, Q, G));
+  }
+  a2bTien(null);
+}
+function a2bGhepPhan(S, o, Q, G) {                          // chép lõi của phần vào ảnh lớn; ảnh từng bước chép vào lưới xem trước
+  const w = S.w, tw = o.w, P = S.pv, da = new Uint8Array(Q.nSeg + 1);
+  for (let y = o.cy0; y < o.cy1; y++) { let i = y * w + o.cx0, j = (y - o.y0) * tw + o.cx0 - o.x0;
+    for (let x = o.cx0; x < o.cx1; x++, i++, j++) { const c7 = Q.cl7[j]; S.cl7[i] = c7; S.mai[1][i] = Q.mai[1][j]; S.mai[2][i] = Q.mai[2][j]; S.mai[3][i] = Q.mai[3][j]; S.cay[i] = Q.cay[j];
+      if (Q.cl6[j] === 5) { if (c7 === 4) S.sangCay++; else if (c7 === 0) S.sangDuong++; }
+      if (!da[Q.seg[j]]) { da[Q.seg[j]] = 1; S.nSeg++; } } }
+  const X = G.sx, Y = G.sy, j0 = (u, v) => (Y[v] - o.y0) * tw + X[u] - o.x0;
+  let u0 = 0, u1 = G.w; while (u0 < G.w && X[u0] < o.cx0) u0++; while (u1 > u0 && X[u1 - 1] >= o.cx1) u1--;
+  for (let v = 0; v < G.h; v++) { if (Y[v] < o.cy0 || Y[v] >= o.cy1) continue;
+    for (let u = u0; u < u1; u++) { const q = v * G.w + u, j = j0(u, v), sg = Q.seg[j];
+      P.rgbM[q * 3] = Q.rgbM[j * 3]; P.rgbM[q * 3 + 1] = Q.rgbM[j * 3 + 1]; P.rgbM[q * 3 + 2] = Q.rgbM[j * 3 + 2]; P.H[q] = Q.hsv.H[j]; P.S[q] = Q.hsv.S[j]; P.V[q] = Q.hsv.V[j];
+      P.cls[q] = Q.cls[j]; P.cl6[q] = Q.cl6[j]; P.rho[q] = Math.round(255 * Q.rho[j]);
+      P.B[q] = (u + 1 < G.w && X[u + 1] < o.x0 + tw && Q.seg[j0(u + 1, v)] !== sg) || (v + 1 < G.h && Y[v + 1] < o.y0 + o.h && Q.seg[j0(u, v + 1)] !== sg) ? 1 : 0; } }
+}
+function a2bLuoi(S) {                                      // lưới xem trước: ảnh lớn hơn A2B_CH.xem điểm ảnh thu về (lấy mẫu điểm gần nhất)
+  if (S.luoi) return S.luoi; const w = S.w, h = S.h, k = S.N > A2B_CH.xem ? Math.sqrt(A2B_CH.xem / S.N) : 1;
+  const w2 = k < 1 ? Math.max(1, Math.round(w * k)) : w, h2 = k < 1 ? Math.max(1, Math.round(h * k)) : h, sx = new Int32Array(w2), sy = new Int32Array(h2);
+  for (let u = 0; u < w2; u++) sx[u] = k < 1 ? Math.min(w - 1, Math.floor((u + 0.5) * w / w2)) : u;
+  for (let v = 0; v < h2; v++) sy[v] = k < 1 ? Math.min(h - 1, Math.floor((v + 0.5) * h / h2)) : v;
+  let idx = null; if (k < 1) { idx = new Int32Array(w2 * h2); for (let v = 0; v < h2; v++) for (let u = 0; u < w2; u++) idx[v * w2 + u] = sy[v] * w + sx[u]; }
+  return (S.luoi = {w: w2, h: h2, N: w2 * h2, kx: w2 / w, ky: h2 / h, sx, sy, idx});
+}
+
 /* ---------------- ảnh từng bước ---------------- */
 function a2bCanvasRGBA(d, w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); if (x) { const im = x.createImageData(w, h); im.data.set(d); x.putImageData(im, 0, 0); } return c; }
-function a2bNgoai(S, d) { if (!S.vung) return d; for (let i = 0; i < S.N; i++) if (!S.vung[i]) { d[i * 4] = (d[i * 4] + 255 * 2) / 3; d[i * 4 + 1] = (d[i * 4 + 1] + 255 * 2) / 3; d[i * 4 + 2] = (d[i * 4 + 2] + 255 * 2) / 3; } return d; }
-function a2bTu3(S, src) { const d = new Uint8ClampedArray(S.N * 4); for (let i = 0; i < S.N; i++) { d[i * 4] = src[i * 3]; d[i * 4 + 1] = src[i * 3 + 1]; d[i * 4 + 2] = src[i * 3 + 2]; d[i * 4 + 3] = 255; } return d; }
-function a2bBangMau(S, cl, P) { const d = new Uint8ClampedArray(S.N * 4); for (let i = 0; i < S.N; i++) { const c = P[cl[i]] || [255, 255, 255]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; } return d; }
+function a2bNgoai(S, d) { if (!S.vung) return d; const G = a2bLuoi(S), X = G.idx; for (let q = 0; q < G.N; q++) if (!S.vung[X ? X[q] : q]) { d[q * 4] = (d[q * 4] + 255 * 2) / 3; d[q * 4 + 1] = (d[q * 4 + 1] + 255 * 2) / 3; d[q * 4 + 2] = (d[q * 4 + 2] + 255 * 2) / 3; } return d; }
+function a2bTu3(S, src, c, truc) {                          // ảnh màu (c kênh, 3 hoặc 4) -> RGBA trên lưới xem trước; truc: src đã ở lưới xem trước
+  const G = a2bLuoi(S), n = G.N, X = truc ? null : G.idx, d = new Uint8ClampedArray(n * 4); c = c || 3;
+  for (let q = 0; q < n; q++) { const i = (X ? X[q] : q) * c; d[q * 4] = src[i]; d[q * 4 + 1] = src[i + 1]; d[q * 4 + 2] = src[i + 2]; d[q * 4 + 3] = 255; } return d; }
+function a2bAnhGoc(S) { return S.rgb ? a2bTu3(S, S.rgb, 3) : a2bTu3(S, S.I.rgba, 4); }
+function a2bBangMau(S, cl, P, truc) { const G = a2bLuoi(S), n = G.N, X = truc ? null : G.idx, d = new Uint8ClampedArray(n * 4);
+  for (let q = 0; q < n; q++) { const c = P[cl[X ? X[q] : q]] || [255, 255, 255]; d[q * 4] = c[0]; d[q * 4 + 1] = c[1]; d[q * 4 + 2] = c[2]; d[q * 4 + 3] = 255; } return d; }
 function a2bHex(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 function a2bVeBuoc(k) {
   const S = A2BU.S; if (!S) return null; if (A2BU.cv[k]) return A2BU.cv[k];
-  const w = S.w, h = S.h, N = S.N; let d = null;
-  if (k === "0") d = a2bTu3(S, S.rgb);
-  else if (k === "1") { const km = a2bKM(); const P = km.cum.reduce((o, c) => { o[c.k] = c.rgb; return o; }, {}), dd = new Uint8ClampedArray(km.w * km.h * 4);
-    for (let i = 0; i < km.w * km.h; i++) { const c = P[km.nhan[i]]; dd[i * 4] = c[0]; dd[i * 4 + 1] = c[1]; dd[i * 4 + 2] = c[2]; dd[i * 4 + 3] = 255; } return (A2BU.cv[k] = a2bCanvasRGBA(dd, km.w, km.h)); }
-  else if (k === "3") d = a2bTu3(S, S.rgbM);
-  else if (k === "3h" || k === "3s" || k === "3v") { const a = k === "3h" ? S.hsv.H : k === "3s" ? S.hsv.S : S.hsv.V, f = k === "3h" ? 255 / 179 : 1; d = new Uint8ClampedArray(N * 4); for (let i = 0; i < N; i++) { const v = a[i] * f; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } }
-  else if (k === "4") d = a2bBangMau(S, S.cls, A2B_MAU_TG);
-  else if (k === "6") d = a2bBangMau(S, S.cl6, A2B_MAU_TG);
+  const G = a2bLuoi(S), w = G.w, h = G.h, N = G.N, X = G.idx, ix = q => X ? X[q] : q, P = S.pv; let d = null;   // P: ảnh từng bước đã thu về lưới xem trước (ảnh lớn chia phần)
+  if (k === "0") d = a2bAnhGoc(S);
+  else if (k === "1") { const km = a2bKM(); const Pm = km.cum.reduce((o, c) => { o[c.k] = c.rgb; return o; }, {}), dd = new Uint8ClampedArray(km.w * km.h * 4);
+    for (let i = 0; i < km.w * km.h; i++) { const c = Pm[km.nhan[i]]; dd[i * 4] = c[0]; dd[i * 4 + 1] = c[1]; dd[i * 4 + 2] = c[2]; dd[i * 4 + 3] = 255; } return (A2BU.cv[k] = a2bCanvasRGBA(dd, km.w, km.h)); }
+  else if (k === "3") d = P ? a2bTu3(S, P.rgbM, 3, true) : a2bTu3(S, S.rgbM, 3);
+  else if (k === "3h" || k === "3s" || k === "3v") { const Hs = P || S.hsv, a = k === "3h" ? Hs.H : k === "3s" ? Hs.S : Hs.V, f = k === "3h" ? 255 / 179 : 1; d = new Uint8ClampedArray(N * 4); for (let q = 0; q < N; q++) { const v = a[P ? q : ix(q)] * f; d[q * 4] = d[q * 4 + 1] = d[q * 4 + 2] = v; d[q * 4 + 3] = 255; } }
+  else if (k === "4") d = P ? a2bBangMau(S, P.cls, A2B_MAU_TG, true) : a2bBangMau(S, S.cls, A2B_MAU_TG);
+  else if (k === "6") d = P ? a2bBangMau(S, P.cl6, A2B_MAU_TG, true) : a2bBangMau(S, S.cl6, A2B_MAU_TG);
   else if (k === "7") d = a2bBangMau(S, S.cl7, A2B_MAU_TG);
-  else if (k === "5") { d = a2bTu3(S, S.rgb); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if ((x < w - 1 && S.seg[i] !== S.seg[i + 1]) || (y < h - 1 && S.seg[i] !== S.seg[i + w])) { d[i * 4] = 255; d[i * 4 + 1] = 220; d[i * 4 + 2] = 0; } } }
-  else if (k === "7r") { const lut = typeof gsLut === "function" ? gsLut("viridis") : null; d = new Uint8ClampedArray(N * 4); for (let i = 0; i < N; i++) { const q = Math.round(255 * S.rho[i]); if (lut) { d[i * 4] = lut[q * 3]; d[i * 4 + 1] = lut[q * 3 + 1]; d[i * 4 + 2] = lut[q * 3 + 2]; } else d[i * 4] = d[i * 4 + 1] = q; d[i * 4 + 3] = 255; } }
-  else if (k === "8") { d = new Uint8ClampedArray(N * 4); for (let i = 0; i < N; i++) { const c = S.mai[1][i] ? A2B_MAU_TG[1] : S.mai[2][i] ? A2B_MAU_TG[2] : S.mai[3][i] ? A2B_MAU_TG[3] : S.cay[i] ? A2B_MAU_TG[4] : A2B_MAU_TG[0]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; } }
-  else if (k === "9") { d = new Uint8ClampedArray(N * 4); for (let i = 0; i < N; i++) { const c = S.tay && S.tay[i] && !S.mai[1][i] && !S.mai[2][i] && !S.mai[3][i] ? [240, 150, 200] : S.lap[i] ? [240, 200, 60] : S.khoi[i] ? [165, 150, 140] : S.cay[i] ? [205, 230, 195] : [240, 238, 234]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; } }
-  else if (k === "10") { const c = a2bCanvasRGBA(a2bNgoai(S, a2bTu3(S, S.rgb)), w, h), x = c.getContext("2d");
-    if (x) { const ve = (ds, mau, lw) => ds.forEach(dg => { x.beginPath(); dg.pts.forEach((p, j) => (j ? x.lineTo(p[0] + 0.5, p[1] + 0.5) : x.moveTo(p[0] + 0.5, p[1] + 0.5))); x.closePath(); x.strokeStyle = mau; x.lineWidth = lw; x.stroke();
-      x.fillStyle = "#fff"; dg.pts.forEach(p => x.fillRect(p[0] - 1, p[1] - 1, 3, 3)); });
+  else if (k === "5") { d = a2bAnhGoc(S); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = y * w + x;
+      if (P ? P.B[q] : (x < w - 1 && S.seg[ix(q)] !== S.seg[ix(q + 1)]) || (y < h - 1 && S.seg[ix(q)] !== S.seg[ix(q + w)])) { d[q * 4] = 255; d[q * 4 + 1] = 220; d[q * 4 + 2] = 0; } } }
+  else if (k === "7r") { const lut = typeof gsLut === "function" ? gsLut("viridis") : null; d = new Uint8ClampedArray(N * 4); for (let q = 0; q < N; q++) { const r = P ? P.rho[q] : Math.round(255 * S.rho[ix(q)]); if (lut) { d[q * 4] = lut[r * 3]; d[q * 4 + 1] = lut[r * 3 + 1]; d[q * 4 + 2] = lut[r * 3 + 2]; } else d[q * 4] = d[q * 4 + 1] = r; d[q * 4 + 3] = 255; } }
+  else if (k === "8") { d = new Uint8ClampedArray(N * 4); for (let q = 0; q < N; q++) { const i = ix(q), c = S.mai[1][i] ? A2B_MAU_TG[1] : S.mai[2][i] ? A2B_MAU_TG[2] : S.mai[3][i] ? A2B_MAU_TG[3] : S.cay[i] ? A2B_MAU_TG[4] : A2B_MAU_TG[0]; d[q * 4] = c[0]; d[q * 4 + 1] = c[1]; d[q * 4 + 2] = c[2]; d[q * 4 + 3] = 255; } }
+  else if (k === "9") { d = new Uint8ClampedArray(N * 4); for (let q = 0; q < N; q++) { const i = ix(q), c = S.tay && S.tay[i] && !S.mai[1][i] && !S.mai[2][i] && !S.mai[3][i] ? [240, 150, 200] : S.lap[i] ? [240, 200, 60] : S.khoi[i] ? [165, 150, 140] : S.cay[i] ? [205, 230, 195] : [240, 238, 234]; d[q * 4] = c[0]; d[q * 4 + 1] = c[1]; d[q * 4 + 2] = c[2]; d[q * 4 + 3] = 255; } }
+  else if (k === "10") { const c = a2bCanvasRGBA(a2bNgoai(S, a2bAnhGoc(S)), w, h), x = c.getContext("2d"), kx = G.kx, ky = G.ky;
+    if (x) { const ve = (ds, mau, lw) => ds.forEach(dg => { x.beginPath(); dg.pts.forEach((p, j) => (j ? x.lineTo((p[0] + 0.5) * kx, (p[1] + 0.5) * ky) : x.moveTo((p[0] + 0.5) * kx, (p[1] + 0.5) * ky))); x.closePath(); x.strokeStyle = mau; x.lineWidth = lw; x.stroke();
+      x.fillStyle = "#fff"; dg.pts.forEach(p => x.fillRect((p[0] + 0.5) * kx - 1.5, (p[1] + 0.5) * ky - 1.5, 3, 3)); });
       ve(S.dg.khoi, "#ffe600", 2); ve(S.dg.mai[1], "#ff3b30", 1.5); ve(S.dg.mai[2], "#2f80ed", 1.5); }
     return (A2BU.cv[k] = c); }
   else return (A2BU.cv[k] = a2bBanDo(S));
@@ -180,22 +257,23 @@ function a2bKM() {                                         // K-means 10 cụm t
   const S = A2BU.S, I = S.I; if (S.km) return S.km; const k = Math.min(1, Math.sqrt(180000 / S.N)), w2 = Math.max(1, Math.round(S.w * k)), h2 = Math.max(1, Math.round(S.h * k));
   const r = A2B.kmeans(A2B.thuNho(I.rgba, S.w, S.h, w2, h2), w2 * h2, 10, 4, 7); return (S.km = {cum: r.cum, nhan: r.nhan, w: w2, h: h2});
 }
-function a2bBanDo(S) {                                     // bước 11: vẽ ở khung gấp đôi rồi thu về (mượt viền như INTER_AREA)
-  const w = S.w, h = S.h, F = 2, big = document.createElement("canvas"); big.width = w * F; big.height = h * F; const x = big.getContext("2d");
+function a2bBanDo(S) {                                     // bước 11: vẽ ở khung gấp đôi rồi thu về (mượt viền như INTER_AREA); ảnh lớn vẽ trên lưới xem trước
+  const G = a2bLuoi(S), w = G.w, h = G.h, n = G.N, X = G.idx, kx = G.kx * 2, ky = G.ky * 2, F = 2, big = document.createElement("canvas"); big.width = w * F; big.height = h * F; const x = big.getContext("2d");
   const out = document.createElement("canvas"); out.width = w; out.height = h; if (!x) return out;
-  const nen = new Uint8ClampedArray(S.N * 4), cd = a2bHex(A2B_MAU.duong), cc = a2bHex(A2B_MAU.cay);
-  for (let i = 0; i < S.N; i++) { const c = S.cay[i] ? cc : cd; nen[i * 4] = c[0]; nen[i * 4 + 1] = c[1]; nen[i * 4 + 2] = c[2]; nen[i * 4 + 3] = 255; }
+  let cay = S.cay; if (X) { cay = new Uint8Array(n); for (let q = 0; q < n; q++) cay[q] = S.cay[X[q]]; }
+  const nen = new Uint8ClampedArray(n * 4), cd = a2bHex(A2B_MAU.duong), cc = a2bHex(A2B_MAU.cay);
+  for (let i = 0; i < n; i++) { const c = cay[i] ? cc : cd; nen[i * 4] = c[0]; nen[i * 4 + 1] = c[1]; nen[i * 4 + 2] = c[2]; nen[i * 4 + 3] = 255; }
   x.imageSmoothingEnabled = true; x.drawImage(a2bCanvasRGBA(nen, w, h), 0, 0, w * F, h * F);
-  const C = A2B.nhan(S.cay, w, h, true), dau = {}; for (let i = 0; i < S.N; i++) { const l = C.L[i]; if (l && dau[l] == null) dau[l] = i; }
+  const C = A2B.nhan(cay, w, h, true), dau = {}; for (let i = 0; i < n; i++) { const l = C.L[i]; if (l && dau[l] == null) dau[l] = i; }
   x.strokeStyle = A2B_MAU.vienCay; x.lineWidth = 2; x.lineJoin = "round";
   for (let l = 1; l <= C.n; l++) { const p = A2B.doBien(C.L, l, w, h, dau[l]); if (p.length < 3) continue; x.beginPath(); p.forEach((q, j) => (j ? x.lineTo((q[0] + 0.5) * F, (q[1] + 0.5) * F) : x.moveTo((q[0] + 0.5) * F, (q[1] + 0.5) * F))); x.closePath(); x.stroke(); }
-  (S.kyHieu || []).forEach(q => { x.beginPath(); x.arc(q[0] * F, q[1] * F, 7, 0, 2 * Math.PI); x.stroke(); x.beginPath(); x.moveTo(q[0] * F, q[1] * F + 7); x.lineTo(q[0] * F, q[1] * F + 12); x.stroke(); });
-  const da = (dg, fill, stroke, lw) => { x.beginPath(); dg.pts.forEach((p, j) => (j ? x.lineTo((p[0] + 0.5) * F, (p[1] + 0.5) * F) : x.moveTo((p[0] + 0.5) * F, (p[1] + 0.5) * F))); x.closePath();
+  (S.kyHieu || []).forEach(q => { const qx = q[0] * kx, qy = q[1] * ky; x.beginPath(); x.arc(qx, qy, 7, 0, 2 * Math.PI); x.stroke(); x.beginPath(); x.moveTo(qx, qy + 7); x.lineTo(qx, qy + 12); x.stroke(); });
+  const da = (dg, fill, stroke, lw) => { x.beginPath(); dg.pts.forEach((p, j) => (j ? x.lineTo((p[0] + 0.5) * kx, (p[1] + 0.5) * ky) : x.moveTo((p[0] + 0.5) * kx, (p[1] + 0.5) * ky))); x.closePath();
     if (fill) { x.fillStyle = fill; x.fill(); } if (stroke) { x.strokeStyle = stroke; x.lineWidth = lw; x.stroke(); } };
   S.dg.khoi.forEach(dg => da(dg, A2B_MAU.sang, null, 0));
   S.dg.mai[1].forEach(dg => da(dg, A2B_MAU.do, A2B_MAU.vienNha, 2)); S.dg.mai[2].forEach(dg => da(dg, A2B_MAU.xanh, A2B_MAU.vienNha, 2));
   S.dg.khoi.forEach(dg => da(dg, null, A2B_MAU.vienNha, 4));
-  if (S.vung) { const ng = new Uint8ClampedArray(S.N * 4); for (let i = 0; i < S.N; i++) if (!S.vung[i]) { ng[i * 4] = ng[i * 4 + 1] = ng[i * 4 + 2] = 255; ng[i * 4 + 3] = 170; } x.drawImage(a2bCanvasRGBA(ng, w, h), 0, 0, w * F, h * F); }
+  if (S.vung) { const ng = new Uint8ClampedArray(n * 4); for (let q = 0; q < n; q++) if (!S.vung[X ? X[q] : q]) { ng[q * 4] = ng[q * 4 + 1] = ng[q * 4 + 2] = 255; ng[q * 4 + 3] = 170; } x.drawImage(a2bCanvasRGBA(ng, w, h), 0, 0, w * F, h * F); }
   const o = out.getContext("2d"); if (o) { o.imageSmoothingEnabled = true; o.imageSmoothingQuality = "high"; o.drawImage(big, 0, 0, w, h); }
   return out;
 }
@@ -250,7 +328,8 @@ function a2bKQ() {
   const goc = S.dg.khoi.concat(S.dg.mai[1], S.dg.mai[2]).reduce((s, d) => s + d.goc, 0), sau = S.dg.khoi.concat(S.dg.mai[1], S.dg.mai[2]).reduce((s, d) => s + d.pts.length, 0);
   a2b$("a2bTom").innerHTML = esc(T("Ảnh: {n}, {w} × {h} điểm ảnh{m}. {s} siêu điểm ảnh; bóng → cây {a} %, → đường {b} %; {lo} lỗ được lấp ({dl} điểm ảnh); {t} nhà số hoá tay, {o} nhà OSM (thêm {dt} điểm ảnh); {dg} đa giác ({hc} hình chữ nhật), {g} → {sa} đỉnh.", {
     n: S.I.nguon, w: S.w, h: S.h, m: S.g ? ", " + (Math.sqrt(a2bPx2(S))).toFixed(2) + " m/" + T("điểm ảnh") : "", s: S.nSeg, a: (100 * S.sangCay / S.N).toFixed(1), b: (100 * S.sangDuong / S.N).toFixed(1),
-    lo: S.nLo, dl: S.dtLo, t: S.nTay || 0, o: S.nOSM || 0, dt: S.dtTay, dg: nDg, hc: nHcn, g: goc, sa: sau}) + (S.f ? " " + T("Tham số kích thước nhân {f} theo cỡ điểm ảnh (SLIC k = {k}).", {f: S.f.toFixed(2), k: S.ts.slic.k}) : ""));
+    lo: S.nLo, dl: S.dtLo, t: S.nTay || 0, o: S.nOSM || 0, dt: S.dtTay, dg: nDg, hc: nHcn, g: goc, sa: sau}) + (S.f ? " " + T("Tham số kích thước nhân {f} theo cỡ điểm ảnh (SLIC k = {k}).", {f: S.f.toFixed(2), k: S.ts.slic.k}) : "") +
+    (S.phan > 1 ? " " + T("Ảnh lớn: chia {n} phần, xử lý lần lượt rồi ghép; ảnh xem trước và bản đồ PNG thu về {a} × {b} điểm ảnh, GeoTIFF và GeoJSON giữ đủ độ phân giải.", {n: S.phan, a: a2bLuoi(S).w, b: a2bLuoi(S).h}) : ""));
   ["a2bXGeo", "a2bXTif", "a2bVec"].forEach(id => { const b = a2b$(id); if (b) b.disabled = !S.g; });
   a2bXemTruoc(); a2bPhu(); a2bVec();
 }
@@ -265,7 +344,7 @@ function a2bKhungXuat(S) {                                 // bản đồ có ti
   const mx = pad, my = H0; x.drawImage(m, mx, my); x.strokeStyle = "#333"; x.lineWidth = 1; x.strokeRect(mx + 0.5, my + 0.5, m.width - 1, m.height - 1);
   const ax = mx + m.width - 26, ay = my + 14; x.beginPath(); x.moveTo(ax, ay); x.lineTo(ax + 8, ay + 22); x.lineTo(ax, ay + 16); x.lineTo(ax - 8, ay + 22); x.closePath(); x.fillStyle = "#111"; x.fill();
   x.font = "bold 13px sans-serif"; x.fillText("N", ax - 5, ay + 38);
-  if (k2) { const t = XH.thuocTiLe(Math.sqrt(k2), Math.min(220, m.width * 0.3)), y = my + m.height - 16; x.fillStyle = "rgba(255,255,255,0.85)"; x.fillRect(mx + 8, y - 16, t.px + 12, 24); x.fillStyle = "#111"; x.fillRect(mx + 14, y, t.px, 4); x.font = "11px sans-serif"; x.fillText(t.nhan, mx + 14, y - 4); }
+  if (k2) { const t = XH.thuocTiLe(Math.sqrt(k2) * S.w / m.width, Math.min(220, m.width * 0.3)), y = my + m.height - 16; x.fillStyle = "rgba(255,255,255,0.85)"; x.fillRect(mx + 8, y - 16, t.px + 12, 24); x.fillStyle = "#111"; x.fillRect(mx + 14, y, t.px, 4); x.font = "11px sans-serif"; x.fillText(t.nhan, mx + 14, y - 4); }
   let y = my + m.height + 26; x.font = "bold 13px sans-serif"; x.fillStyle = "#111"; x.fillText(T("Chú giải"), pad, y); y += 8;
   const M = [A2B_MAU.duong, A2B_MAU.do, A2B_MAU.xanh, A2B_MAU.sang, A2B_MAU.cay];
   [1, 2, 3, 4, 0].forEach(i => { y += lh; x.fillStyle = M[i]; x.fillRect(pad, y - 13, 26, 16); x.strokeStyle = i === 4 ? A2B_MAU.vienCay : A2B_MAU.vienNha; x.lineWidth = i === 0 ? 0.5 : 1.5; x.strokeRect(pad + 0.5, y - 12.5, 25, 15);
@@ -294,7 +373,12 @@ function a2bXuatCSV() {
 /* ---------------- lấy mẫu màu, số hoá tay ---------------- */
 function a2bMauTai(ll) {
   const S = A2BU.S; if (!S || !S.g) return null; const m = CORE.to3857(ll.lng, ll.lat), px = Math.floor((m[0] - S.g.x0) / S.g.res), py = Math.floor((S.g.y1 - m[1]) / S.g.res);
-  if (px < 0 || py < 0 || px >= S.w || py >= S.h) return null; const r = A2B.mauTai(S.rgb, S.w, S.h, px, py, 6); r.x = px; r.y = py; return r;
+  if (px < 0 || py < 0 || px >= S.w || py >= S.h) return null; let r;
+  if (S.rgb) r = A2B.mauTai(S.rgb, S.w, S.h, px, py, 6);
+  else { const R = 6, x0 = Math.max(0, px - R), y0 = Math.max(0, py - R), cw = Math.min(S.w - 1, px + R) - x0 + 1, chh = Math.min(S.h - 1, py + R) - y0 + 1, rgb = new Uint8Array(cw * chh * 3);   // ảnh lớn: lấy cửa sổ từ ảnh gốc
+    for (let y = 0; y < chh; y++) for (let x = 0; x < cw; x++) { const a = ((y + y0) * S.w + x + x0) * 4, b = (y * cw + x) * 3; rgb[b] = S.I.rgba[a]; rgb[b + 1] = S.I.rgba[a + 1]; rgb[b + 2] = S.I.rgba[a + 2]; }
+    r = A2B.mauTai(rgb, cw, chh, px - x0, py - y0, R); }
+  r.x = px; r.y = py; return r;
 }
 function a2bVeNha() {
   if (!map.pm) { msg(T("trình duyệt chưa có công cụ vẽ"), "wa", 3000); return; }

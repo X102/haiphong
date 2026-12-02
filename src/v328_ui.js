@@ -181,8 +181,8 @@ const _a2bNhaPx328 = a2bNhaPx;
 a2bNhaPx = function (I) { const r = _a2bNhaPx328(I); if (!I.g || !MHU.ds.length) return r;
   return r.concat(MHU.ds.map(n => [n.ring.map(q => { const p = CORE.to3857(q[0], q[1]); return [(p[0] - I.g.x0) / I.g.res, (I.g.y1 - p[1]) / I.g.res]; })])); };   // đỉnh là tâm điểm ảnh biên (toạ độ liên tục)
 const _a2bBanDo328 = a2bBanDo;
-a2bBanDo = function (S) { const c = _a2bBanDo328(S); if (!S.g || !MHU.ds.length) return c; const x = c.getContext("2d"); if (!x) return c;
-  MHU.ds.forEach(n => { x.beginPath(); n.ring.forEach((q, j) => { const p = CORE.to3857(q[0], q[1]), px = (p[0] - S.g.x0) / S.g.res, py = (S.g.y1 - p[1]) / S.g.res; if (j) x.lineTo(px, py); else x.moveTo(px, py); });
+a2bBanDo = function (S) { const c = _a2bBanDo328(S); if (!S.g || !MHU.ds.length) return c; const x = c.getContext("2d"); if (!x) return c; const kx = c.width / S.w, ky = c.height / S.h;   // bản đồ ảnh lớn đã thu về lưới xem trước
+  MHU.ds.forEach(n => { x.beginPath(); n.ring.forEach((q, j) => { const p = CORE.to3857(q[0], q[1]), px = (p[0] - S.g.x0) / S.g.res * kx, py = (S.g.y1 - p[1]) / S.g.res * ky; if (j) x.lineTo(px, py); else x.moveTo(px, py); });
     x.closePath(); x.fillStyle = MH_MAU[n.lop] || MH_MAU[3]; x.fill(); x.strokeStyle = A2B_MAU.vienNha; x.lineWidth = 1; x.stroke(); });
   return c; };
 const _a2bDacTrung328 = a2bDacTrung;

@@ -152,7 +152,7 @@ function canh(W, H) {                                   // cảnh tổng hợp W
   // báo lỗi
   chon("a2bVung", "nhin"); E(`map.setView(map.getCenter(), 13, {animate: false}); 0`); chon("a2bZ", "19");
   $("a2bChayB").click(); await sleep(20); await until(() => !E("A2BU.chay"), 5000, "lỗi khung lớn");
-  ok(/quá lớn/.test($("a2bTT").textContent), "khung quá lớn: " + $("a2bTT").textContent.slice(0, 90));
+  ok(/vượt sức bộ nhớ máy này/.test($("a2bTT").textContent) && /chọn mức \d+/.test($("a2bTT").textContent), "khung vượt sức bộ nhớ (3.28.1: khung lớn hơn được chia phần): " + $("a2bTT").textContent.slice(0, 120));
   E(`map.setView(map.getCenter(), 16, {animate: false}); window.__oNull = true; 0`); chon("a2bZ", "16"); $("a2bChayB").click(); await sleep(20); await until(() => !E("A2BU.chay"), 5000, "lỗi ô ảnh");
   ok(/không đọc được ô ảnh nào/.test($("a2bTT").textContent), "ảnh nền không cho đọc điểm ảnh: báo chọn Esri hoặc Wayback"); E(`window.__oNull = false; 0`);
   chon("a2bNen", "tep"); ok(!P.querySelector('[data-a2b="tep"]').hidden && P.querySelector('[data-a2b="z"]').hidden, "chọn tải ảnh lên: hiện ô tệp, ẩn mức phóng");
