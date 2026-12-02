@@ -141,7 +141,7 @@ function canh(W, H) {                                   // cảnh tổng hợp W
   chon("a2bCoGian", true); ok(E("A2BU.o.coGian") === true && Math.abs(E("a2bHeSo(A2BU.anh)") - 0.2) < 1e-9 && E("(A2BU.o.coGian = false, a2bHeSo(A2BU.anh))") === null && E("(A2BU.o.coGian = true, a2bHeSo({g: null}))") === null,
      "hệ số cỡ: ảnh mức 16 (2,2 m) chặn ở 0,2; tắt tuỳ chọn hoặc ảnh không toạ độ thì không co"); chon("a2bCoGian", false);
   // dừng giữa chừng
-  const S1 = E("A2BU.S"); $("a2bLaiB").click(); await sleep(5); $("a2bDungB").click(); await sleep(60);
+  const S1 = E("A2BU.S"); $("a2bChayB").click(); await sleep(5); $("a2bDungB").click(); await sleep(60);
   ok(/đã dừng/.test($("a2bTT").textContent) && !E("A2BU.chay") && E("A2BU.S") === S1 && $("a2bDungB").hidden, "dừng giữa chừng: giữ kết quả cũ");
   // cắt theo ranh giới xã
   const xa = [...$("a2bVung").options].find(o => /^xa:/.test(o.value));
@@ -153,7 +153,7 @@ function canh(W, H) {                                   // cảnh tổng hợp W
   chon("a2bVung", "nhin"); E(`map.setView(map.getCenter(), 13, {animate: false}); 0`); chon("a2bZ", "19");
   $("a2bChayB").click(); await sleep(20); await until(() => !E("A2BU.chay"), 5000, "lỗi khung lớn");
   ok(/vượt sức bộ nhớ máy này/.test($("a2bTT").textContent) && /chọn mức \d+/.test($("a2bTT").textContent), "khung vượt sức bộ nhớ (3.28.1: khung lớn hơn được chia phần): " + $("a2bTT").textContent.slice(0, 120));
-  E(`map.setView(map.getCenter(), 16, {animate: false}); window.__oNull = true; 0`); chon("a2bZ", "16"); $("a2bChayB").click(); await sleep(20); await until(() => !E("A2BU.chay"), 5000, "lỗi ô ảnh");
+  E(`map.setView(map.getCenter(), 16, {animate: false}); window.__oNull = true; 0`); chon("a2bZ", "16"); $("a2bLayB").click(); await sleep(20); await until(() => !E("A2BU.chay"), 5000, "lỗi ô ảnh");
   ok(/không đọc được ô ảnh nào/.test($("a2bTT").textContent), "ảnh nền không cho đọc điểm ảnh: báo chọn Esri hoặc Wayback"); E(`window.__oNull = false; 0`);
   chon("a2bNen", "tep"); ok(!P.querySelector('[data-a2b="tep"]').hidden && P.querySelector('[data-a2b="z"]').hidden, "chọn tải ảnh lên: hiện ô tệp, ẩn mức phóng");
   $("a2bChayB").click(); await sleep(20); await until(() => !E("A2BU.chay"), 5000, "lỗi chưa chọn tệp");
@@ -180,7 +180,7 @@ function canh(W, H) {                                   // cảnh tổng hợp W
   E(`isMobile = () => false; document.body.dataset.sheet = "mid"; 0`);
   // tiếng Nga
   b.click(); await sleep(10); E(`setLang("ru")`); await sleep(20);
-  ok(/Снимок → карта/.test(b.textContent) && /От космического снимка к карте/.test(P.querySelector(".vg-dau b").textContent) && /Получить снимок и запустить/.test($("a2bChayB").textContent)
+  ok(/Снимок → карта/.test(b.textContent) && /От космического снимка к карте/.test(P.querySelector(".vg-dau b").textContent) && /Цветовые правила/.test($("a2bChayB").textContent) && /Получить снимок/.test($("a2bLayB").textContent)
      && [...$("a2bNen").options].some(o => /Esri, последний выпуск/.test(o.textContent)) && /Кроны деревьев/.test($("a2bGiai").textContent) && /(3\.27)/.test(E(`I18N.ru.__html.helpBody`)),
      "tiếng Nga: nút, bảng, ảnh nền, chú giải, trợ giúp");
   E(`setLang("vi")`);

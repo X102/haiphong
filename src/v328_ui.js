@@ -102,7 +102,7 @@ async function mhCoTrongMay(kh) { try { const c = await caches.open(MH_CACHE), G
 async function mhXoaMay() { try { await caches.delete(MH_CACHE); } catch (e) { /* không có Cache Storage */ } mhTT(T("đã xoá mô hình lưu trong máy")); }
 
 /* ---------------- mã hoá ô, giải mã gợi ý, nhà ---------------- */
-function mhAnhOK() { const I = A2BU.anh; if (!I || !I.g) { msg(T("chạy «Lấy ảnh và chạy» với ảnh nền có toạ độ trước, rồi mới dùng mô hình"), "wa", 4500); return null; } if (!I.__mh) I.__mh = Date.now() + Math.random(); return I; }
+function mhAnhOK() { const I = A2BU.anh; if (!I || !I.g) { msg(T("bấm «📷 Lấy ảnh» (ảnh nền có toạ độ) trước, rồi mới dùng mô hình"), "wa", 4500); return null; } if (!I.__mh) I.__mh = Date.now() + Math.random(); return I; }
 function mhCuaCho(I, bx) {                                // ô ≤ 1024 điểm ảnh quanh khung gợi ý [x0, y0, x1, y1]
   const cw = Math.min(I.w, 1024), ch = Math.min(I.h, 1024), bw = bx[2] - bx[0], bh = bx[3] - bx[1];
   if (bw > cw * 0.9 || bh > ch * 0.9) { const s = Math.max(bw, bh) * 1.15, w = Math.min(I.w, Math.ceil(s)), h = Math.min(I.h, Math.ceil(s));
@@ -142,10 +142,14 @@ async function mhNhaTu(goiY) {                              // goiY: {diem: [[x,
   MHU.ds.push(k.nha); mhTT(T("thêm 1 nhà: {a} m², IoU dự đoán {i} ({s} s)", {a: k.nha.dt, i: k.nha.iou, s: ((Date.now() - t0) / 1000).toFixed(1)})); mhSauDoi(); return k.nha;
 }
 async function mhTuTach() {
-  const I = mhAnhOK(), S = A2BU.S; if (!I) return; if (!S || S.I !== I) { msg(T("chạy «Lấy ảnh và chạy» trước để có vùng mái làm gợi ý"), "wa", 4000); return; }
+  const I = mhAnhOK(); if (!I) return; const S = A2BU.S && A2BU.S.I === I ? A2BU.S : null;   // 3.29: chưa chạy luật màu thì gợi ý theo mặt nạ mái nhanh
   if (!MHU.san && !(await mhNap())) return;
   const tok = ++MHU.tok, w = I.w, h = I.h, N = w * h, m = Math.sqrt(mhM2(I)), buoc = Math.max(8, Math.round(MHU.o.buocM / m)), roof = new Uint8Array(N), cov = new Int32Array(N);
-  for (let i = 0; i < N; i++) roof[i] = (S.khoi[i] || S.mai[1][i] || S.mai[2][i] || S.mai[3][i]) && (!S.vung || S.vung[i]) ? 1 : 0;
+  if (S) for (let i = 0; i < N; i++) roof[i] = (S.khoi[i] || S.mai[1][i] || S.mai[2][i] || S.mai[3][i]) && (!S.vung || S.vung[i]) ? 1 : 0;
+  else { MHU.dangChay = true; mhVeTT();
+    try { roof.set(await a2bMaiNhanh(I, f => { mhTien(f); mhTT(T("mặt nạ mái nhanh làm gợi ý (chưa chạy luật màu): {p} %", {p: Math.round(100 * f)})); })); }
+    catch (e) { MHU.dangChay = false; mhTien(null); mhVeTT(); mhTT(T("lỗi mô hình: {e}", {e: String(e.message || e)})); return; }
+    mhTien(null); if (tok !== MHU.tok) { MHU.dangChay = false; mhVeTT(); return; } }
   const daCo = MHU.ds.map(n => [n.ring.map(q => { const p = CORE.to3857(q[0], q[1]); return [(p[0] - I.g.x0) / I.g.res, (I.g.y1 - p[1]) / I.g.res]; })]);
   if (daCo.length) { const M0 = A2B.toDaGiac(daCo, w, h); for (let i = 0; i < N; i++) if (M0[i]) cov[i] = -2; }
   const os = MH.chiaO(w, h), diem = MH.luoiDiem(roof, w, h, buoc), theoO = os.map(() => []);
@@ -174,7 +178,7 @@ async function mhTuTach() {
   } catch (e) { mhTT(T("lỗi mô hình: {e}", {e: String(e.message || e)})); }
   finally { MHU.dangChay = false; mhTien(null); mhSauDoi(); }
 }
-function mhSauDoi() { mhVeLop(); mhVeTT(); if (A2BU.S && !A2BU.chay) a2bChay(9); }
+function mhSauDoi() { mhVeLop(); mhVeTT(); if (A2BU.S && !A2BU.chay) a2bChay(9); else if (typeof a2bKQ === "function") a2bKQ(); if (typeof a2bkDoi === "function") a2bkDoi("mh"); }
 
 /* ---------------- tích hợp với «Ảnh → bản đồ» ---------------- */
 const _a2bNhaPx328 = a2bNhaPx;
@@ -186,9 +190,8 @@ a2bBanDo = function (S) { const c = _a2bBanDo328(S); if (!S.g || !MHU.ds.length)
     x.closePath(); x.fillStyle = MH_MAU[n.lop] || MH_MAU[3]; x.fill(); x.strokeStyle = A2B_MAU.vienNha; x.lineWidth = 1; x.stroke(); });
   return c; };
 const _a2bDacTrung328 = a2bDacTrung;
-a2bDacTrung = function (S) { const fs = _a2bDacTrung328(S);
-  MHU.ds.forEach((n, i) => fs.push({type: "Feature", geometry: {type: "Polygon", coordinates: [n.ring.concat([n.ring[0]])]}, properties: {lop: "nha_mo_hinh", stt: i + 1, mai: MH_MAI[n.lop], dien_tich_m2: n.dt, iou_du_doan: n.iou, kieu: n.kieu === "hcn" ? "hinh_chu_nhat" : "douglas_peucker", nguon: n.nguon, mo_hinh: "EdgeTAM"}}));
-  return fs; };
+function mhDacTrung() { return MHU.ds.map((n, i) => ({type: "Feature", geometry: {type: "Polygon", coordinates: [n.ring.concat([n.ring[0]])]}, properties: {lop: "nha_mo_hinh", stt: i + 1, mai: MH_MAI[n.lop], dien_tich_m2: n.dt, iou_du_doan: n.iou, kieu: n.kieu === "hcn" ? "hinh_chu_nhat" : "douglas_peucker", nguon: n.nguon, mo_hinh: "EdgeTAM"}})); }
+a2bDacTrung = function (S) { return _a2bDacTrung328(S).concat(mhDacTrung()); };
 function mhVeLop() {
   if (MHU.lop) { map.removeLayer(MHU.lop); MHU.lop = null; }
   const P = document.getElementById("a2bP"); if (!MHU.ds.length || !MHU.o.hien || !P || P.hidden) return;
@@ -214,10 +217,10 @@ function mhHTML() {
     <div class="row"><label>${esc(T("Chạy bằng"))} <select id="mhChon">${op(o.chon, [["tu", T("tự chọn theo máy")], ["gpu", T("GPU (WebGPU)")], ["cpu", T("CPU (WebAssembly)")]])}</select></label>
       <button type="button" id="mhNapB"></button><button type="button" id="mhXoaMayB" title="${esc(T("xoá mô hình đã lưu trong máy để giải phóng bộ nhớ"))}">🗑</button></div>
     <div class="row"><button type="button" id="mhKhungB" title="${esc(T("kéo một khung quanh một nhà trên bản đồ"))}">▭ ${esc(T("Khung"))}</button><button type="button" id="mhDiemB" title="${esc(T("bật rồi chạm vào mái nhà trên bản đồ; chạm lại nút để tắt"))}">• ${esc(T("Điểm"))}</button>
-      <button type="button" id="mhTuB" title="${esc(T("đặt lưới điểm trên vùng mái của luật màu và tách lần lượt từng nhà trong cả ảnh"))}">⚡ ${esc(T("Tự tách nhà"))}</button><button type="button" id="mhDungB" hidden>${esc(T("Dừng"))}</button></div>
+      <button type="button" id="mhTuB" title="${esc(T("đặt lưới điểm trên vùng mái (của luật màu nếu đã chạy, nếu chưa thì mặt nạ mái nhanh) và tách lần lượt từng nhà trong cả ảnh"))}">⚡ ${esc(T("Tự tách nhà"))}</button><button type="button" id="mhDungB" hidden>${esc(T("Dừng"))}</button></div>
     <div class="row sm"><label>${esc(T("bước lưới (m)"))} <input type="number" id="mhBuoc" min="3" max="20" step="1" value="${o.buocM}" style="width:52px"></label>
       <label>${esc(T("IoU dự đoán ≥"))} <input type="number" id="mhNguong" min="0.5" max="0.95" step="0.01" value="${o.nguong}" style="width:58px"></label>
-      <label><input type="checkbox" id="mhHien"${o.hien ? " checked" : ""}> ${esc(T("hiện trên bản đồ"))}</label></div>
+</div>
     <div class="row"><span class="sm" id="mhSo"></span><button type="button" id="mhBoB" title="${esc(T("bỏ nhà vừa thêm"))}">↶</button><button type="button" id="mhXoaB" title="${esc(T("xoá mọi nhà từ mô hình"))}">×</button></div>
     <div class="sm mu" id="mhTT"></div><div id="mhTien" hidden><i></i></div>
     <div class="sm mu">${esc(T("EdgeTAM (Meta, Apache-2.0), bản ONNX của onnx-community; ONNX Runtime Web (MIT). Ảnh chỉ được xử lý trên máy này, không gửi đi đâu."))}</div></details>`;
@@ -236,7 +239,7 @@ a2bGan = function () { _a2bGan328();
   $m("mhDungB").onclick = () => { MHU.tok++; };
   $m("mhBuoc").onchange = () => { const v = +$m("mhBuoc").value; if (v >= 3 && v <= 20) { MHU.o.buocM = v; mhLuu(); } };
   $m("mhNguong").onchange = () => { const v = +$m("mhNguong").value; if (v >= 0.5 && v <= 0.95) { MHU.o.nguong = v; mhLuu(); } };
-  $m("mhHien").onchange = () => { MHU.o.hien = $m("mhHien").checked; mhLuu(); mhVeLop(); };
+  if ($m("mhHien")) $m("mhHien").onchange = () => { MHU.o.hien = $m("mhHien").checked; mhLuu(); mhVeLop(); };
   $m("mhBoB").onclick = () => { if (!dang() && MHU.ds.length) { MHU.ds.pop(); mhSauDoi(); } };
   $m("mhXoaB").onclick = () => { if (!dang() && MHU.ds.length && confirm(T("Xoá {n} nhà từ mô hình?", {n: MHU.ds.length}))) { MHU.ds = []; mhSauDoi(); } };
   mhVeTT(); if (MHU.o.mo) mhKeHoach();

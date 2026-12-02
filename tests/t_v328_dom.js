@@ -50,7 +50,7 @@ const src = fs.readFileSync(__dirname + "/t_v327_dom.js", "utf8"), canh = new Fu
          return {ok: true, ms: 3, iou: lab || hop ? [0.4, 0.93, 0.6] : [0.3, 0.5, 0.4], pred}; } }; 0`);
   // trước khi có ảnh: báo cần chạy trước
   await hoSo({simd: true, gpu: {f16: true, fallback: false, maxBuf: 2 ** 31, vendor: "intel"}, cores: 8, mobile: false}, "tu");
-  $("mhKhungB").click(); await sleep(10); ok(!E("MHU.ve") && /Lấy ảnh và chạy/.test(w.document.getElementById("msgs").textContent), "chưa có ảnh: nút Khung báo cần «Lấy ảnh và chạy» trước");
+  $("mhKhungB").click(); await sleep(10); ok(!E("MHU.ve") && /Lấy ảnh/.test(w.document.getElementById("msgs").textContent), "chưa có ảnh: nút Khung báo cần «📷 Lấy ảnh» trước");
   // chạy «Ảnh → bản đồ» trên cảnh tổng hợp
   const chon = (id, v) => { const e = $(id); if (e.type === "checkbox") e.checked = v; else e.value = v; e.dispatchEvent(new w.Event("change")); };
   chon("a2bZ", "16"); const K = E(`a2bKhung(tgNhinBB(), 16)`), C = canh(K.w, K.h); w.__IMG = {w: K.w, h: K.h, d: C.d};

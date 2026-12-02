@@ -726,6 +726,11 @@ _co = {r[0] for r in R}
 R = R + [r for r in R3281 if r[0] not in _co]           # bản 3.28.1: khung lớn chia phần, xử lý lần lượt rồi ghép
 for L_, (moc, them) in HELP3281.items():
     h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
+from gen_i18n_v329 import R329, HELP329
+_co = {r[0] for r in R}
+R = R + [r for r in R329 if r[0] not in _co]             # bản 3.29: lấy ảnh riêng, chạy riêng; quản lý lớp và kết quả
+for L_, (moc, them) in HELP329.items():
+    h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
 out = {"ru": {}, "en": {}}
 for vi, ru, en in R:
     out["ru"][vi] = ru; out["en"][vi] = en
