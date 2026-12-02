@@ -27,9 +27,9 @@ async function mangTruoc(req, duPhong) {
   try { const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r; }
   catch (e) { return (await c.match(req, {ignoreSearch: req.mode === "navigate"})) || (duPhong && await c.match(duPhong)) || Response.error(); }
 }
-async function luuTruoc(req) {
-  const c = await caches.open(CACHE), co = await c.match(req); if (co) return co;
-  const r = await fetch(req); if (r.ok || r.type === "opaque") c.put(req, r.clone()); return r;
+async function luuTruoc(req) {                    // bản 3.28: không trả phản hồi mờ (opaque) cho yêu cầu CORS (Worker, import động)
+  const c = await caches.open(CACHE), co = await c.match(req); if (co && !(co.type === "opaque" && req.mode === "cors")) return co;
+  const r = await fetch(req); if (r.ok || (r.type === "opaque" && req.mode === "no-cors")) c.put(req, r.clone()); return r;
 }
 self.addEventListener("fetch", e => {
   const req = e.request;
@@ -37,5 +37,5 @@ self.addEventListener("fetch", e => {
   const url = new URL(req.url), cung = url.origin === self.location.origin;
   if (req.mode === "navigate" && cung) { e.respondWith(mangTruoc(req, "./")); return; }
   if (cung && VO.test(url.pathname) && url.pathname.startsWith(new URL(self.registration.scope).pathname)) { e.respondWith(mangTruoc(req)); return; }
-  if (CDN.test(req.url)) { e.respondWith(luuTruoc(req)); return; }
+  if (CDN.test(req.url) && !/onnxruntime-web/.test(req.url)) { e.respondWith(luuTruoc(req)); return; }   // ONNX Runtime: trang tự lưu (Cache Storage riêng)
 });

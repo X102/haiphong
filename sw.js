@@ -1,8 +1,8 @@
-/* Service worker của Geoportal lớp phủ Hải Phòng (ứng dụng cài được, PWA). Bản 3.27.
+/* Service worker của Geoportal lớp phủ Hải Phòng (ứng dụng cài được, PWA). Bản 3.28.
    - Trang (index.html), manifest, biểu tượng, cấu hình: lấy mạng trước, mất mạng thì dùng bản đã lưu -> mở được khi không có mạng.
    - Thư viện từ CDN (địa chỉ có số phiên bản): lưu một lần, dùng lại.
    - Dữ liệu (COG đọc theo đoạn, ảnh nền, Hugging Face, API AI...): không đụng tới, luôn đi thẳng ra mạng. */
-const CACHE = "hp-geoportal-3.27", LOI = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png",
+const CACHE = "hp-geoportal-3.28", LOI = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png",
   "./icons/maskable-192.png", "./icons/maskable-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-32.png", "./icons/icon.svg"];
 const CDN = /^https:\/\/(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|unpkg\.com)\//;
 const VO = /\/(index\.html|manifest\.webmanifest|cau_hinh\.json)?$|\/icons\/[^/]+$|\.(js|css)$/;   // vỏ ứng dụng cùng nguồn (không gồm dữ liệu)
@@ -27,9 +27,9 @@ async function mangTruoc(req, duPhong) {
   try { const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r; }
   catch (e) { return (await c.match(req, {ignoreSearch: req.mode === "navigate"})) || (duPhong && await c.match(duPhong)) || Response.error(); }
 }
-async function luuTruoc(req) {
-  const c = await caches.open(CACHE), co = await c.match(req); if (co) return co;
-  const r = await fetch(req); if (r.ok || r.type === "opaque") c.put(req, r.clone()); return r;
+async function luuTruoc(req) {                    // bản 3.28: không trả phản hồi mờ (opaque) cho yêu cầu CORS (Worker, import động)
+  const c = await caches.open(CACHE), co = await c.match(req); if (co && !(co.type === "opaque" && req.mode === "cors")) return co;
+  const r = await fetch(req); if (r.ok || (r.type === "opaque" && req.mode === "no-cors")) c.put(req, r.clone()); return r;
 }
 self.addEventListener("fetch", e => {
   const req = e.request;
@@ -37,5 +37,5 @@ self.addEventListener("fetch", e => {
   const url = new URL(req.url), cung = url.origin === self.location.origin;
   if (req.mode === "navigate" && cung) { e.respondWith(mangTruoc(req, "./")); return; }
   if (cung && VO.test(url.pathname) && url.pathname.startsWith(new URL(self.registration.scope).pathname)) { e.respondWith(mangTruoc(req)); return; }
-  if (CDN.test(req.url)) { e.respondWith(luuTruoc(req)); return; }
+  if (CDN.test(req.url) && !/onnxruntime-web/.test(req.url)) { e.respondWith(luuTruoc(req)); return; }   // ONNX Runtime: trang tự lưu (Cache Storage riêng)
 });
