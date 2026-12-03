@@ -492,10 +492,9 @@ function hqTheoXa() {
   const K = HQ.kq, ky = hqKyDang(); if (!K || !ky) return;
   if (!K.xaIdx) { hq$("hqXa").innerHTML = `<p class="mu sm">${T("Chưa có ranh giới xã của tỉnh đang chọn.")}</p>`; return; }
   const ds = Object.entries(ky.xa).map(([i, o]) => ({ten: hqTenXa(i), o, g: o[1] + o[2], t: o[4] + o[5], s: o[1] + o[2] + o[3] + o[4] + o[5]})).filter(r => r.s > 0).sort((a, b) => b.g - a.g);
-  let h = `<p class="mu sm">${T("Kỳ {k}: diện tích (ha) theo xã, phường, xếp theo diện tích giảm.", {k: esc(hqKyTen(ky))})}</p><table><tr><th>${T("xã, phường")}</th>` +
+  let h = `<p class="mu sm">${T("Kỳ {k}: diện tích (ha) theo xã, phường, xếp theo diện tích giảm.", {k: esc(hqKyTen(ky))})}</p><table data-xem="40"><tr><th>${T("xã, phường")}</th>` +
     [1, 2, 4, 5].map(k => `<th class="so">${hqSw(k)}${esc(T(HQ_TEN[k]))}</th>`).join("") + `<th class="so">${T("cân bằng")}</th><th class="so">${T("% giảm")}</th></tr>`;
-  h += ds.slice(0, 40).map(r => `<tr><td>${esc(r.ten)}</td>` + [1, 2, 4, 5].map(k => `<td class="so">${r.o[k].toFixed(1)}</td>`).join("") + `<td class="so">${hqDau(r.t - r.g)}</td><td class="so">${(100 * r.g / r.s).toFixed(1)}</td></tr>`).join("") + "</table>";
-  if (ds.length > 40) h += `<p class="mu sm">${T("… và {n} xã khác (đủ trong CSV)", {n: ds.length - 40})}</p>`;
+  h += ds.map(r => `<tr><td>${esc(r.ten)}</td>` + [1, 2, 4, 5].map(k => `<td class="so">${r.o[k].toFixed(1)}</td>`).join("") + `<td class="so">${hqDau(r.t - r.g)}</td><td class="so">${(100 * r.g / r.s).toFixed(1)}</td></tr>`).join("") + "</table>";
   hq$("hqXa").innerHTML = h;
 }
 

@@ -295,8 +295,8 @@ function tkTheoXa() {
   const lop = c.cg.filter(l => Object.values(acc).some(o => o[l.ma]));
   const rows = Object.entries(acc).map(([x, o]) => ({ten: (VG.xa.find(q => q.i === +x) || {}).ten || x, o, t: Object.values(o).reduce((a, b) => a + b, 0)})).sort((a, b) => b.t - a.t);
   TK.xaRows = {c, lop, rows};
-  box.innerHTML = `<table><tr><th>${T("xã, phường")}</th>` + lop.map(l => `<th><i class="sw" style="background:${l.mau}"></i> ${esc(l.ten)}</th>`).join("") + `<th>${T("tổng")}</th></tr>` +
-    rows.slice(0, 200).map(r => `<tr><td>${esc(r.ten)}</td>` + lop.map(l => `<td>${(r.o[l.ma] || 0).toFixed(1)}</td>`).join("") + `<td>${r.t.toFixed(1)}</td></tr>`).join("") + `</table>`;
+  box.innerHTML = `<table data-xem="200"><tr><th>${T("xã, phường")}</th>` + lop.map(l => `<th><i class="sw" style="background:${l.mau}"></i> ${esc(l.ten)}</th>`).join("") + `<th>${T("tổng")}</th></tr>` +
+    rows.map(r => `<tr><td>${esc(r.ten)}</td>` + lop.map(l => `<td>${(r.o[l.ma] || 0).toFixed(1)}</td>`).join("") + `<td>${r.t.toFixed(1)}</td></tr>`).join("") + `</table>`;
 }
 function tkDongThuan() {
   const K = TK.kq, box = tk$("tkDT"); if (K.cot.length < 2) { box.innerHTML = `<p class="mu sm">${T("cần ít nhất hai bản đồ")}</p>`; return; }

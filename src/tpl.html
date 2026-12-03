@@ -1203,6 +1203,7 @@ svg.ic{width:15px;height:15px;flex:none;margin-right:5px;fill:none;stroke:curren
     <li><b>Mô hình EdgeTAM trong trình duyệt (3.28)</b>: trong bảng «Ảnh → bản đồ», mục «🧠 Mô hình EdgeTAM» dùng một mô hình phân đoạn nhỏ họ SAM (Meta, Apache-2.0) chạy ngay trên máy, không gửi ảnh đi đâu. Trang tự chọn theo thiết bị: có WebGPU thì chạy trên GPU (mỗi ô ảnh 1024 × 1024 khoảng 0,3 s), không có thì chạy bằng CPU (khoảng 1,5 s trên máy tính, lâu hơn trên điện thoại), có thể chọn tay. Tải lần đầu khoảng 34 MB (CPU) hoặc 59 MB (GPU), sau đó lưu trong máy. Ba cách dùng: «Khung» (kéo khung quanh một nhà), «Điểm» (chạm vào mái), «Tự tách nhà» (lưới điểm trên vùng mái của luật màu, tách lần lượt từng căn trong cả ảnh). Mỗi nhà có lớp mái theo màu, đa giác, diện tích m²; nhà được đưa vào khối nhà, vẽ riêng từng căn trên bản đồ PNG và xuất GeoJSON.</li>
     <li><b>Vùng lớn trong «Ảnh → bản đồ» (3.28.1)</b>: khung trên 4,2 triệu điểm ảnh không còn bị từ chối. Ảnh được ghép theo dải, các bước ③–⑧ chạy lần lượt từng phần (lõi tối đa 1400 × 1400 điểm ảnh, chồng lề 128 điểm ảnh), lõi các phần được ghép lại, còn các bước ⑨–⑪ (khối nhà, đa giác, bản đồ) chạy trên cả ảnh nên nhà nằm ở chỗ nối không bị cắt. Giới hạn theo bộ nhớ máy (khoảng 32 triệu điểm ảnh với 8 GB, 16 triệu với 4 GB, tối đa 12 triệu trên điện thoại); khung lớn hơn thì dòng cỡ ảnh gợi ý mức phóng vừa. Ảnh xem trước các bước và bản đồ PNG thu về khoảng 4 triệu điểm ảnh, GeoTIFF và GeoJSON giữ đủ độ phân giải.</li>
     <li><b>Lấy ảnh riêng, chạy riêng; lớp và kết quả (3.29)</b>: nút «📷 Lấy ảnh» chỉ tải ảnh nền đúng khung; có ảnh là dùng được ngay mô hình EdgeTAM (khung, điểm, tự tách nhà theo mặt nạ mái nhanh), lấy mẫu màu và số hoá tay. Nút «▶ Chạy luật màu» chạy trên ảnh đã lấy, chỉ lấy ảnh mới khi lựa chọn đã đổi. Khối «🗂 Lớp và kết quả» bật tắt từng lớp của kết quả đang làm (khung ảnh, ảnh hoặc bước, đa giác luật màu, nhà mô hình, nhà số hoá tay). Kết quả được lưu trong trình duyệt (IndexedDB) cùng khung ảnh, nguồn và bản Wayback, vùng, tham số, các bước đã chạy, cấu hình mô hình, thống kê và đối tượng. Kết quả đã lưu hiện được cùng lúc trên bản đồ, đổi tên, mở lại để sửa (lấy lại ảnh, tham số, nhà rồi chạy lại luật màu nên kết quả tái lập được), xuất GeoJSON có siêu dữ liệu, xuất gộp và so sánh trong bảng (tỉ lệ, diện tích, số nhà, mật độ; hai kết quả có cột chênh lệch), xuất CSV. Lấy ảnh khác khung hoặc khác nguồn thì kết quả đang làm có thay đổi được tự lưu trước.</li>
+    <li><b>Sắp xếp bảng (3.30)</b>: mọi bảng có hàng tiêu đề đều sắp xếp được: nhấp tiêu đề cột để xếp tăng dần, nhấp lần nữa giảm dần, lần thứ ba về thứ tự gốc (mũi tên ▲ ▼ cho biết cột đang xếp). Trang tự nhận cột số (kể cả số kèm chữ như toạ độ, %, dấu âm), cột ngày (dd/mm/yyyy, yyyy-mm-dd) và cột chữ (xếp theo ngôn ngữ đang chọn); ô trống luôn xuống cuối, hàng tổng giữ ở cuối; bảng được vẽ lại vẫn giữ cách xếp. Bảng vùng biến động của Hồi quy chỉ số xếp trên toàn bộ các vùng (không chỉ 50 dòng đang hiện), và CSV, GeoJSON, viền trên bản đồ theo đúng thứ tự đó. Bảng theo xã giờ có đủ mọi xã, hiện các dòng đầu theo thứ tự đang xếp, có nút hiện tất cả.</li>
     <li><b>GeoTIFF</b>: 255 là không có dữ liệu (khai báo nodata), 254 là không quy đổi được sang chú giải đã chọn; kèm tệp .qml cùng tên để QGIS hiện đúng màu và tên lớp.</li>
     <li><b>Độ trong suốt, kích thước</b>: bảng ảnh nền có mục độ trong suốt cho mọi lớp đang hiện; kéo mép bảng điều khiển, cột phải, dải dưới bản đồ để đổi cỡ (nhấp đúp để về mặc định); kéo góc dưới phải của các bảng nổi.</li>
     <li><b>Điện thoại</b>: bảng điều khiển là ngăn kéo dưới màn hình; chạm thanh trên cùng để thu gọn, mở vừa, mở hết, hoặc kéo lên xuống. Nút 🗂 mở ảnh nền và lớp đối chiếu, ⓘ bật thông tin điểm, ☰ đổi cỡ ngăn kéo. Trong chọn vùng, nút "− Loại trừ" thay cho Shift+nhấp; giữ lâu lên một mảng để xoá nhanh.</li>
@@ -2522,7 +2523,7 @@ const NOW = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/
 const ATTR = "Esri World Imagery, Wayback; Copernicus Sentinel-2";
 /*__WAYBACK__*/
 
-const VERSION = "3.29";
+const VERSION = "3.30";
 const KEY_STATE = "laymau_hp_state_v1", KEY_CFG = "laymau_hp_cfg_v1";
 const $ = id => document.getElementById(id);
 function ls(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || "null"); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
@@ -3735,6 +3736,7 @@ function setLang(l) {
 /*__MHCORE__*/
 /*__V328__*/
 /*__V329__*/
+/*__V330__*/
 /*__PWA__*/
 </script>
 </body>

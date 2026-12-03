@@ -13,6 +13,12 @@ HQ.o = Object.assign({boNuoc: true, nuocNg: 50, vbdMuc: "vua", vbdMin: 0.05, tg:
 const HQV = {lop: null, poly: {}, chon: null, xem: 50, tgMax: 60, tok: 0, MAU: {giam: "#c81e1e", tang: "#14843b"}, NUOC: "#9ecae1"};
 
 /* ---------------- tính vùng ---------------- */
+function hqVbdXep(ds) {                                   // 3.30: thứ tự theo cột người dùng chọn (mặc định: diện tích giảm dần); bảng, viền bản đồ, CSV, GeoJSON dùng chung
+  const x = HQV.xep; if (!x || typeof xepDS !== "function") return ds;
+  const f = {id: d => d.id, loai: d => T(d.loai === "giam" ? "giảm" : "tăng"), ha: d => d.ha, haManh: d => d.haManh, lat: d => d.lat, xa: d => d.xa || null, aTB: d => isFinite(d.aTB) ? d.aTB : null,
+    tg: d => !d.tg ? null : d.tg.ngSau ? Date.parse(d.tg.ngSau) : d.tg.kieu === "nam" ? Date.UTC(d.tg.b, 0, 1) : null}[x.k];
+  return f ? xepDS(ds, f, x.d) : ds;
+}
 function hqVbdDS(K, ky) {
   if (ky.vbd) return ky.vbd;
   const o = HQ.o, manh = o.vbdMuc === "manh", g = K.g, N = K.N, ra = CORE.rowArea(g), ds = [];
@@ -100,8 +106,8 @@ function hqVbdVe() {
   h += `<div class="row"><button type="button" data-vbd="csv">CSV</button><button type="button" data-vbd="geo">GeoJSON</button><button type="button" data-vbd="rai"></button>` +
     `<label class="sm"><input type="checkbox" id="hqVbdVien"${HQV.vien !== false ? " checked" : ""}> ${esc(T("viền vùng trên bản đồ"))}</label></div>`;
   if (!V.ds.length) { h += `<p class="mu">${T("Không có vùng nào đạt điều kiện.")}</p>`; e.innerHTML = h; hqVbdNut(e); hqVbdLop(); return; }
-  const ds = V.ds.slice(0, HQV.xem);
-  h += `<table class="hq-vbd"><tr><th>#</th><th>${T("chiều")}</th><th class="so">${T("ha")}</th><th class="so">${T("mạnh")}</th><th>${T("tâm (vĩ độ, kinh độ)")}</th><th>${T("xã, phường")}</th><th class="so">a</th><th>${T("thời điểm")}</th></tr>` +
+  const ds = hqVbdXep(V.ds).slice(0, HQV.xem), x = HQV.xep, cot = (k, t, so) => `<th data-k="${k}"${so ? ' class="so"' : ""}${x && x.k === k ? ` data-xep-dang="${x.d}"` : ""}>${t}</th>`;   // 3.30: nhấp tiêu đề để xếp toàn bộ vùng
+  h += `<table class="hq-vbd" data-xep="hqv"><tr>${cot("id", "#")}${cot("loai", T("chiều"))}${cot("ha", T("ha"), 1)}${cot("haManh", T("mạnh"), 1)}${cot("lat", T("tâm (vĩ độ, kinh độ)"))}${cot("xa", T("xã, phường"))}${cot("aTB", "a", 1)}${cot("tg", T("thời điểm"))}</tr>` +
     ds.map(d => `<tr data-vid="${d.id}"${HQV.chon === d.id ? ' class="on"' : ""}><td>${d.id}</td><td><i class="hq-sw" style="background:${HQV.MAU[d.loai]}"></i>${esc(T(d.loai === "giam" ? "giảm" : "tăng"))}</td>` +
       `<td class="so">${d.ha.toFixed(2)}</td><td class="so">${d.haManh.toFixed(2)}</td><td><code>${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}</code></td><td>${esc(d.xa)}</td>` +
       `<td class="so">${hqSo(d.aTB, 3)}</td><td data-tg="${d.id}" class="sm">${d.tg !== undefined ? esc(hqTGKieu(d.tg)) + (d.tg && d.tg.ngTruoc ? " " + esc(hqNgay(d.tg.ngSau)) : d.tg && d.tg.kieu === "nam" ? ` ${d.tg.a}→${d.tg.b}` : "") : "…"}</td></tr>`).join("") + "</table>";
@@ -135,7 +141,7 @@ function hqVbdPoly(K, d) {                                // viền của vùng 
 function hqVbdLop() {                                     // viền các vùng đầu bảng trên bản đồ (khi đang mở thẻ)
   if (HQV.lop) { map.removeLayer(HQV.lop); HQV.lop = null; } HQV.poly = {};
   const K = HQ.kq, ky = hqKyDang(); if (!K || !ky || HQ.tab !== "vbd" || hq$("hqP").hidden || HQV.vien === false) return;
-  const ds = hqVbdDS(K, ky).ds.slice(0, Math.max(HQV.xem, 200)); HQV.lop = L.layerGroup().addTo(map);
+  const ds = hqVbdXep(hqVbdDS(K, ky).ds).slice(0, Math.max(HQV.xem, 200)); HQV.lop = L.layerGroup().addTo(map);
   ds.forEach(d => { const on = HQV.chon === d.id;
     const ly = L.geoJSON({type: "MultiPolygon", coordinates: hqVbdPoly(K, d)}, {pmIgnore: true, style: {color: HQV.MAU[d.loai], weight: on ? 3 : 1.4, fill: on, fillOpacity: 0.15, opacity: 0.95}})
       .bindTooltip(`#${d.id} · ${T(d.loai === "giam" ? "giảm" : "tăng")} · ${d.ha.toFixed(2)} ${T("ha")}`, {sticky: true})
@@ -197,10 +203,10 @@ const HQV_COT = ["ky", "tu_nam", "den_nam", "chi_so", "id", "chieu", "dien_tich_
 async function hqVbdCSV() {
   const K = HQ.kq, ky = hqKyDang(); if (!K || !ky) return; const V = hqVbdDS(K, ky);
   await hqVbdDuTG(K, ky, V.ds, 500); hqTT("");
-  download(hqTenTep(K, ky.k + "_vung_bien_dong") + ".csv", CORE.toCSV(V.ds.map(d => hqVbdHang(K, ky, d)), HQV_COT), "text/csv");
+  download(hqTenTep(K, ky.k + "_vung_bien_dong") + ".csv", CORE.toCSV(hqVbdXep(V.ds).map(d => hqVbdHang(K, ky, d)), HQV_COT), "text/csv");
 }
 async function hqVbdGeo() {
-  const K = HQ.kq, ky = hqKyDang(); if (!K || !ky) return; const V = hqVbdDS(K, ky), ds = V.ds.slice(0, 3000);
+  const K = HQ.kq, ky = hqKyDang(); if (!K || !ky) return; const V = hqVbdDS(K, ky), ds = hqVbdXep(V.ds).slice(0, 3000);
   await hqVbdDuTG(K, ky, ds, 500); hqTT("");
   const fs = ds.map(d => ({type: "Feature", geometry: {type: "MultiPolygon", coordinates: hqVbdPoly(K, d)}, properties: hqVbdHang(K, ky, d)}));
   download(hqTenTep(K, ky.k + "_vung_bien_dong") + ".geojson", JSON.stringify({type: "FeatureCollection", features: fs}), "application/geo+json");
