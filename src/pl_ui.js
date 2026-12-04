@@ -224,7 +224,7 @@ async function plChay() {
       xaTrong = Object.entries(haX).filter(([x0, h]) => !coMau.has(+x0) && h >= 0.01 * tong).map(([x0, h]) => ({ten: (VG.xa.find(q => q.i === +x0) || {}).ten || x0, ha: h, x: +x0})).sort((p, q) => q.ha - p.ha); }
     if (tok !== PL.tok) return;
     PL.kq = {g, PV, y, he, pp, kv, bo, K, keys, lop, cls, s1, mg, xa, lan, tau, m0, dt, tong, haXa, haLan, cap, manh, tach, sai, soMau, xaTrong, KD, mau, lab, nMau: mau.length, nRef: refs.length, ids, chay: chay.length,
-      nguon, soNgoai, nNgoai: mau.filter(m => m.ngoai).length, dNgoai, catBot, Mt, hx};
+      nguon, soNgoai, nNgoai: mau.filter(m => m.ngoai).length, dNgoai, catBot, Mt, hx, V, sMau: s};   // bản 3.32: V, sMau cho kiểm định chéo theo khối
     plVeKQ(); pl$("plKQ").hidden = false;
     tt.textContent = T("xong: {n} điểm mẫu, {k} lớp, {h} ha", {n: mau.length, k: K, h: tong.toFixed(0)});
   } catch (e) { if (tok === PL.tok) tt.textContent = T("lỗi: ") + (typeof vgLoiDoc === "function" ? vgLoiDoc(e) : (e.message || e)); }

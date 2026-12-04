@@ -243,6 +243,7 @@ function bcaVe(S, o) {                                    // -> {cv, tep: [{ten,
   const cId = o.cs || bcaCSMacDinh(K, ng), c = bcaCSCo(ng).find(q => q.id === cId);
   if (o.csHang && ke.loai === "rgb" && c) { const kq = S.Ms.map(M => (M ? bcaCSRGBA(M, ng, c) : null)); hang.push({loai: "anh", o: kq.map(q => (q ? bcaCanvas(q.rgba, g.w, g.h) : null)), mo: T(c.ten), cs: c}); }
   if (S.wb && o.wb) hang.push({loai: "wb", o: [S.wb.truoc.cv, S.wb.sau.cv], mo: "Esri Wayback"});
+  if (typeof bcaHangThem === "function") bcaHangThem(S, o, hang);          // bản 3.31: hàng phát hiện thay đổi cổ điển
   const coDo = o.doThi && d.chuoi && d.chuoi.t && d.chuoi.t.length > 1, hDo = coDo ? 160 : 0;
   const cvTam = document.createElement("canvas"), xt = cvTam.getContext("2d"); if (xt) xt.font = "11.5px sans-serif";
   const r = d.tg, dongCuoi = [
@@ -252,6 +253,7 @@ function bcaVe(S, o) {                                    // -> {cv, tep: [{ten,
     T("Ảnh: {n}, {r} m/điểm ảnh, kéo giãn phân vị {lo}–{hi} % {c}.", {n: ttNgan(ng), r: Math.round(g.res * Math.cos(d.lat * Math.PI / 180)), lo: o.lo, hi: o.hi, c: T(o.keo === "rieng" ? "riêng từng ảnh" : "chung cho trước và sau")}) +
       (S.Mo.lui ? " " + T("Không có chuỗi theo ngày: dùng ảnh tổng hợp đầu và cuối kỳ.") : ""),
     T("Nguồn: {s}{w}. Xuất từ Geoportal lớp phủ Hải Phòng ngày {d}.", {s: BCA_NGUON[ng] || ttNgan(ng), w: S.wb && o.wb ? "; Esri World Imagery Wayback" : "", d: new Date().toISOString().slice(0, 10)})];
+  if (typeof bcaDongThem === "function") dongCuoi.splice(2, 0, ...bcaDongThem(S, o));
   const dongs = xt ? [].concat(...dongCuoi.map(s => bcaDong(xt, s, W - 2 * pad))) : dongCuoi;
   const H0 = 52, H = H0 + hang.length * (chh + pad) + (coDo ? hDo + pad : 0) + 14 * dongs.length + pad + 4;
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const x = cv.getContext("2d");
@@ -267,10 +269,11 @@ function bcaVe(S, o) {                                    // -> {cv, tep: [{ten,
         if (im) { x.imageSmoothingEnabled = h.loai === "wb"; x.drawImage(im, 0, 0, im.width, im.height, ox, y, cw, chh); }
         else { x.fillStyle = "#667085"; x.font = "12px sans-serif"; x.fillText(T("không có ảnh phù hợp"), ox + 10, y + chh / 2); }
         bcaVienVe(x, S, ox, y, cw, chh, mau);
-        const nh = h.loai === "wb" ? [`${T(k ? "SAU" : "TRƯỚC")} · Esri Wayback`, T("bản phát hành {d}", {d: (k ? S.wb.sau : S.wb.truoc).ban}), k && !S.wb.sau.moi ? T("chưa có ảnh độ phân giải cao mới hơn") : ""]
+        const nh = h.nhan ? h.nhan[k] : h.loai === "wb" ? [`${T(k ? "SAU" : "TRƯỚC")} · Esri Wayback`, T("bản phát hành {d}", {d: (k ? S.wb.sau : S.wb.truoc).ban}), k && !S.wb.sau.moi ? T("chưa có ảnh độ phân giải cao mới hơn") : ""]
           : hk === 0 ? bcaNhanMoc(S, k).concat([h.mo]) : [`${T(k ? "SAU" : "TRƯỚC")} · ${h.mo}`];
         bcaNhanO(x, ox, y, nh);
         if (k === 0) bcaThuoc(x, S, ox, y, cw, chh);
+        if (h.ve) h.ve(x, k, ox, y, cw, chh);
         if (k === 1 && h.cs) { x.fillStyle = "rgba(255,255,255,0.85)"; x.fillRect(ox + cw - 132, y + chh - 32, 126, 28); bcaThang(x, ox + cw - 126, y + chh - 28, 114, h.cs); }
       });
       y += chh + pad;

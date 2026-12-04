@@ -736,6 +736,16 @@ _co = {r[0] for r in R}
 R = R + [r for r in R330 if r[0] not in _co]             # bản 3.30: sắp xếp mọi bảng theo cột
 for L_, (moc, them) in HELP330.items():
     h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
+from gen_i18n_v331 import R331, HELP331
+_co = {r[0] for r in R}
+R = R + [r for r in R331 if r[0] not in _co]             # bản 3.31: phát hiện thay đổi cổ điển
+for L_, (moc, them) in HELP331.items():
+    h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
+from gen_i18n_v332 import R332, HELP332
+_co = {r[0] for r in R}
+R = R + [r for r in R332 if r[0] not in _co]             # bản 3.32: đánh giá tin cậy, từ – sang, lấy mẫu chủ động
+for L_, (moc, them) in HELP332.items():
+    h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
 out = {"ru": {}, "en": {}}
 for vi, ru, en in R:
     out["ru"][vi] = ru; out["en"][vi] = en
