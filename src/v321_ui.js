@@ -365,8 +365,10 @@ function gsCsChon(o) { return [...new Set((o.cs || []).concat(o.them || []))]; }
 function gsDsNg(o) {                                    // bản 3.22.1: nguồn đã lưu mà trang chưa (hoặc không còn) có thì dùng Sentinel-2, không làm hỏng trang
   const n0 = GS_NG[o.nguon] ? o.nguon : "s2"; return [n0].concat((o.dsNg || []).filter(n => n !== n0 && GS_NG[n])); }
 function gsTenNg(ng) { return T(GS_NG[ng].ten).split(" (")[0]; }
+function gsVungPV(o) { return tgVung(o.vung); }      // bản 3.33: phạm vi phân tích (bản 3.33 mở rộng thêm vùng đệm)
+function gsMatNa(g, V) { return V.mp && V.mp.length ? CORE.rasterizeRings(CORE.polysToPixRings(g, V.mp), g.w, g.h) : null; }
 function gsUoc(o, ng) {                                 // ước lượng số kỳ, lưới, bộ nhớ (một kỳ khi đọc; toàn bộ kết quả)
-  ng = ng || o.nguon; const N0 = GS_NG[ng]; let V = null; try { V = tgVung(o.vung); } catch (e) { return null; } if (!V || !V.bb) return null;
+  ng = ng || o.nguon; const N0 = GS_NG[ng]; let V = null; try { V = gsVungPV(o); } catch (e) { return null; } if (!V || !V.bb) return null;
   const lat = CORE.m2ll((V.bb[0] + V.bb[2]) / 2, (V.bb[1] + V.bb[3]) / 2)[1], cl = Math.max(0.2, Math.cos(lat * Math.PI / 180));
   const res0 = (N0.loai === "sh" ? Math.min(N0.res, Math.max(20, Math.max(V.bb[2] - V.bb[0], V.bb[3] - V.bb[1]) * cl / 24)) : N0.res) / cl;   // bản 3.22: Sentinel Hub nội suy lên lưới ≥ 24 ô cho vùng nhỏ
   const g = CORE.gridFor(V.bb, o.luoi, {x0: 0, y1: 0, res0}), ky = gsKyDS(Object.assign({}, o, {A: Math.max(o.A, N0.nam0 || o.A)})), nb = N0.bang.length;
@@ -407,12 +409,12 @@ async function gsChayMot(o, tok) {                       // một nguồn -> K
   const coNuoc = ["MNDWI", "NDWI", "VVDB"].map(id => gsCsBien(id, ng)).find(Boolean);
   if (coNuoc && !cs.some(c => c.id === coNuoc.id)) cs.push(Object.assign({}, coNuoc, {an: true}));           // chỉ số nước để tách mặt nước (không hiện nếu không chọn)
   if (!cs.filter(c => !c.an).length) throw new Error(T("chưa chọn chỉ số nào dùng được với nguồn ảnh này"));
-  const g = U.g, N = g.w * g.h, V = U.V, vung = V.mp && V.mp.length ? CORE.rasterizeRings(CORE.polysToPixRings(g, V.mp), g.w, g.h) : null;
+  const g = U.g, N = g.w * g.h, V = U.V, vung = gsMatNa(g, V);
   let nV = N; if (vung) { nV = 0; for (let i = 0; i < N; i++) if (vung[i]) nV++; } if (nV < 4) throw new Error(T("phạm vi quá nhỏ"));
   const p0 = CORE.m2ll(g.bb[0], g.bb[1]), p1 = CORE.m2ll(g.bb[2], g.bb[3]), ky = U.ky; if (!ky.length) throw new Error(T("không có kỳ nào trong khoảng thời gian"));
   if (ky.length < 2) gsTT(T("chỉ có một kỳ: không tính được xu thế"));
   const bang = N0.bang.slice(); const X = {o, g, N, nV, vung, ng, bang, tok, luoi: {}, bl: [p0[0], p0[1], p1[0], p1[1]], loi: 0};
-  const K = {o, g, N, nV, vung, ng, ten: V.ten, mp: V.mp || null, ky: [], cs: cs.map(c => ({id: c.id, ten: c.ten, nhom: c.nhom, mau: c.mau, lo: c.lo, hi: c.hi, nguong: c.nguong, nuoc: c.nuoc, trongNuoc: c.trongNuoc, don: c.don, an: c.an, thuVien: c.thuVien})),
+  const K = {o, g, N, nV, vung, ng, ten: V.ten, mp: V.mp || null, pvDem: V.mn || null, ky: [], cs: cs.map(c => ({id: c.id, ten: c.ten, nhom: c.nhom, mau: c.mau, lo: c.lo, hi: c.hi, nguong: c.nguong, nuoc: c.nuoc, trongNuoc: c.trongNuoc, don: c.don, an: c.an, thuVien: c.thuVien})),
              anh: {}, st: [], res: U.res, luc: new Date().toISOString(), loi: 0, tok};
   cs.forEach(c => { K.anh[c.id] = {}; o.gop.forEach(gp => { K.anh[c.id][gp] = []; }); });
   gsTien(0);
@@ -502,7 +504,7 @@ async function gsPhanTich(K) {                        // bản 3.21.3: bất đ�
   const nuocC = K.cs.find(q => q.nuoc);
   if (nuocC) {
     const M = await gsMapA(K.ky, (_, k) => gsNuocMask(K, k), tok);
-    for (const c of K.cs.filter(q => q.trongNuoc)) for (const gp of K.o.gop) await gsMapA(K.anh[c.id][gp], (a, k) => { const m = M[k]; for (let i = 0; i < N; i++) if (m[i] !== 1) a[i] = NaN; }, tok);
+    if (!K.daLocNuoc) for (const c of K.cs.filter(q => q.trongNuoc)) for (const gp of K.o.gop) await gsMapA(K.anh[c.id][gp], (a, k) => { const m = M[k]; for (let i = 0; i < N; i++) if (m[i] !== 1) a[i] = NaN; }, tok);
     const Md = M.filter((_, k) => K.dung[k]), ts = Md.length ? GSC.nuoc(Md, K.vung).ts : new Float32Array(N).fill(NaN);
     const tanSuat = ks => { const f = new Float32Array(N).fill(NaN); if (!ks) return f; for (let i = 0; i < N; i++) { if (K.vung && !K.vung[i]) continue; let c = 0, n = 0; for (const k of ks) { const v = M[k][i]; if (v === 255) continue; c++; if (v) n++; } if (c) f[i] = n / c; } return f; };
     const fd = tanSuat(K.dau && K.dau.ks), fc = tanSuat(K.cuoi && K.cuoi.ks), cd = new Uint8Array(N);
@@ -1362,6 +1364,7 @@ async function bcTqChay(zip) {                          // bản 3.21.3: bất �
     if (K && GS.so && Kp.length) tom.unshift(gsSoTom(GS.so));
     if (tom.length) them(T("Kết luận và khuyến nghị"), tom.join(""));
     if (K && GS.so && Kp.length && BCT.muc.gs) them(T("Đối chiếu các nguồn ảnh"), gsSoHTML(GS.so, true, (s, cap) => svg(s, cap)));
+    if (K && BCT.muc.gs && typeof bcGsThem === "function") { try { const r = bcGsThem(K, svg, tab); if (r) them(r.t, r.h); } catch (e) { console.warn(e); } }   // bản 3.33: vùng chọn và vành đệm
     bcDung(tok); bcTien(0.08);
     // vùng nghiên cứu
     if (BCT.muc.tq) { let h = "";

@@ -746,6 +746,11 @@ _co = {r[0] for r in R}
 R = R + [r for r in R332 if r[0] not in _co]             # bản 3.32: đánh giá tin cậy, từ – sang, lấy mẫu chủ động
 for L_, (moc, them) in HELP332.items():
     h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
+from gen_i18n_v333 import R333, HELP333
+_co = {r[0] for r in R}
+R = R + [r for r in R333 if r[0] not in _co]             # bản 3.33: vùng đệm quanh phạm vi giám sát
+for L_, (moc, them) in HELP333.items():
+    h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
 out = {"ru": {}, "en": {}}
 for vi, ru, en in R:
     out["ru"][vi] = ru; out["en"][vi] = en
