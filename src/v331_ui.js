@@ -275,7 +275,7 @@ function cdcXuat(k) {
     const ma = Uint8Array.from(R.L, x => (x === 255 ? 0 : x)), co = Uint8Array.from(R.L, x => (x === 255 ? 0 : 1)); v28TifLop(cdcTen("lop"), g, ma, co, lop, T("không đổi")); return; }
   if (k === "geo") { download(cdcTen("mang") + ".geojson", JSON.stringify(cdcMangGeo()), "application/geo+json"); return; }
   if (k === "csv") { const rows = cdcMangGeo().features.filter((f, i, a) => a.findIndex(q => q.properties.id === f.properties.id) === i).map(f => f.properties);
-    download(cdcTen("mang") + ".csv", "﻿" + CORE.toCSV(rows, ["id", "lop", "ma", "dien_tich_ha", "tb_bien", "tam_vi_do", "tam_kinh_do", "phep", "bien"]), "text/csv"); }
+    download(cdcTen("mang") + ".csv", CORE.toCSV(rows, ["id", "lop", "ma", "dien_tich_ha", "tb_bien", "tam_vi_do", "tam_kinh_do", "phep", "bien"]), "text/csv"); }
 }
 function cdcMo(on) {
   const P = cdc$("cdcP"); if (!P) return; P.hidden = on === false ? true : on === true ? false : !P.hidden;

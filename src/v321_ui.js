@@ -1411,6 +1411,7 @@ async function bcTqChay(zip) {                          // bản 3.21.3: bất �
         them(T("Kết quả giám sát: {ng}", {ng: gsTenNg(K2.ng)}), h2); nguonDL.add(K2.ng); }
       bcTien(0.58); }
     if (K && K.kh && BCT.muc.gs && typeof bcKH === "function") { bcTqTT(T("đang dựng phần khí hậu, thuỷ văn…")); them(T("Khí hậu, thuỷ văn và nguyên nhân có thể"), await bcKH(K, svg, tab)); }
+    if (typeof BC_THEM !== "undefined") for (const f of BC_THEM) { try { bcDung(tok); const r = await f({svg, tab, fig, anh: c => bcAnh(ctx, c, 1400)}); if (r && r.h) them(r.t, r.h); } catch (e) { if (e && e.dung) throw e; console.warn(e); } }   // bản 3.34: mục của công cụ khác
     if (K && K.tinhTk && BCT.muc.tinh) { gsVeTinhKQ(); let h = gs$("gsTinhKQ").innerHTML;
       if (K.tinh && K.tinh.jrc) h += fig(await bcAnh(ctx, gsCanvas(K, "tinh|jrctr|"), 1400), T("JRC Global Surface Water: chuyển đổi mặt nước 1984–2020."), "bd");
       if (K.tinh && K.tinh.io) { const ys = Object.keys(K.tinh.io).sort(); if (ys.length) { h += fig(await bcAnh(ctx, gsCanvas(K, `tinh|io|${ys[0]}`), 900), `Esri LULC ${ys[0]}`, "bd"); if (ys.length > 1) h += fig(await bcAnh(ctx, gsCanvas(K, `tinh|io|${ys[ys.length - 1]}`), 900), `Esri LULC ${ys[ys.length - 1]}`, "bd"); } }

@@ -111,7 +111,7 @@ function tsGan() {
   ["tsNg", "tsY1", "tsY2"].forEach(id => { const e = cdc$(id); if (e) e.onchange = () => { CDU.o.tsNg = cdc$("tsNg").value; if (cdc$("tsY1")) { CDU.o.tsY1 = +cdc$("tsY1").value; CDU.o.tsY2 = +cdc$("tsY2").value; } cdcLuu(); const k = cdc$("cdcTsK"); if (k) { k.innerHTML = tsHTML(); tsGan(); } }; });
   const c = cdc$("tsCSV"); if (c) c.onclick = () => { const K = CDU.ts; if (!K) return; const rows = [];
     K.lop.forEach((a, i) => K.lop.forEach((b, j) => { const t = K.trong[i + 1][j + 1], n = K.ngoai[i + 1][j + 1]; if (t || n) rows.push({tu: a.ten, sang: b.ten, ha_trong_mat_na: +(t * K.pxHa).toFixed(4), ha_ngoai_mat_na: +(n * K.pxHa).toFixed(4)}); }));
-    download(cdcTen("tu_sang") + ".csv", "﻿" + CORE.toCSV(rows, ["tu", "sang", "ha_trong_mat_na", "ha_ngoai_mat_na"]), "text/csv"); };
+    download(cdcTen("tu_sang") + ".csv", CORE.toCSV(rows, ["tu", "sang", "ha_trong_mat_na", "ha_ngoai_mat_na"]), "text/csv"); };
 }
 
 /* ---------- đánh giá độ chính xác (Olofsson) ---------- */
@@ -185,7 +185,7 @@ function dgLopVe() {
     .on("click", () => { G.k = t; dgVe(); }))).addTo(map);
 }
 function dgGan2(G, tc) { const m = G.mau[G.k]; if (!m) return; m.tc = tc; const sau = G.mau.findIndex((q, t) => t > G.k && q.tc == null); G.k = sau >= 0 ? sau : Math.min(G.mau.length - 1, G.k + 1); dgVe(); }
-function dgCSVDiem(G) { return "﻿" + CORE.toCSV(G.mau.map(m => ({id: m.id, kinh_do: +m.lon.toFixed(7), vi_do: +m.lat.toFixed(7), tang_ban_do: m.tang, ten_tang: G.ten[G.lop.indexOf(m.tang)], tham_chieu: m.tc == null ? "" : m.tc,
+function dgCSVDiem(G) { return CORE.toCSV(G.mau.map(m => ({id: m.id, kinh_do: +m.lon.toFixed(7), vi_do: +m.lat.toFixed(7), tang_ban_do: m.tang, ten_tang: G.ten[G.lop.indexOf(m.tang)], tham_chieu: m.tc == null ? "" : m.tc,
   ten_tham_chieu: m.tc == null ? "" : m.tc < 0 ? T("không rõ") : G.ten[G.lop.indexOf(m.tc)]})), ["id", "kinh_do", "vi_do", "tang_ban_do", "ten_tang", "tham_chieu", "ten_tham_chieu"]); }
 function dgNhap(text) {
   const G = CDU.dg; if (!G) { msg(T("Tạo bộ điểm kiểm tra trước, rồi nhập các nhãn đã gán vào bộ đó."), "wa", 5000); return; }
@@ -208,7 +208,7 @@ function dgGan() {
       ua: +O.ua[k].toFixed(4), ua_ci95: +O.uaCI[k].toFixed(4), pa: +O.pa[k].toFixed(4), pa_ci95: +O.paCI[k].toFixed(4)}));
     rows.push({muc: "toan_bo", lop: "", ha_ban_do: +G.A.toFixed(3), so_mau: O.nMau, ua: +O.oa.toFixed(4), ua_ci95: +O.oaCI.toFixed(4)});
     G.lop.forEach((_, i) => rows.push(Object.assign({muc: "ma_tran", lop: G.ten[i]}, Object.fromEntries(G.lop.map((__, j) => ["tc_" + j, O.n[i][j]])))));
-    download(cdcTen("danh_gia_olofsson") + ".csv", "﻿" + CORE.toCSV(rows, ["muc", "lop", "ha_ban_do", "so_mau", "ha_uoc_luong", "ha_ci95", "ua", "ua_ci95", "pa", "pa_ci95"].concat(G.lop.map((_, j) => "tc_" + j))), "text/csv"); });
+    download(cdcTen("danh_gia_olofsson") + ".csv", CORE.toCSV(rows, ["muc", "lop", "ha_ban_do", "so_mau", "ha_uoc_luong", "ha_ci95", "ua", "ua_ci95", "pa", "pa_ci95"].concat(G.lop.map((_, j) => "tc_" + j))), "text/csv"); });
   on("dgXoa", () => { if (!confirm(T("Xoá bộ điểm kiểm tra và các nhãn đã giải đoán?"))) return; CDU.dg = null; dgVe(); });
   const h = cdc$("dgHien"); if (h) h.onchange = () => { G.hien = h.checked; dgVe(); };
 }

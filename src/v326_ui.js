@@ -365,7 +365,7 @@ async function bcaXuat() {
     }
     const goc = hqTenTep(K, ky.k + "_bang_chung");
     if (tep.length === 1) download(`${goc}_vung${ds[0].id}.${o.dd === "jpg" ? "jpg" : "png"}`, new Blob([tep[0].du]), o.dd === "jpg" ? "image/jpeg" : "image/png");
-    else { tep.push({ten: "bang_chung.csv", du: "﻿" + CORE.toCSV(hang, BCA_COT)}); bcaTT(T("đóng gói ZIP…")); download(goc + ".zip", await XH.zipAsync(tep), "application/zip"); }
+    else { tep.push({ten: "bang_chung.csv", du: CORE.toCSV(hang, BCA_COT)}); bcaTT(T("đóng gói ZIP…")); download(goc + ".zip", await XH.zipAsync(tep), "application/zip"); }
     bcaTT(T("đã xuất {n} vùng", {n: ds.length})); msg(T("đã xuất bằng chứng ảnh của {n} vùng", {n: ds.length}), "ok", 3500);
   } catch (e) { if (!e.dung) { bcaTT(T("lỗi: {e}", {e: e.message || String(e)})); msg(e.message || String(e), "er", 5000); } }
   finally { if (tok === BCA.tok) { BCA.chay = false; bcaNut(); } }

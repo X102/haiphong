@@ -91,7 +91,7 @@ function xbBangCSV(B) {                           // bảng diện tích -> CSV 
   const cot = ["lop"].concat(...B.ys.map(y => [`ha_${nh(y)}`, `pct_${nh(y)}`]));
   const rows = B.hang.map(h => { const r = {lop: h.m.ten}; B.ys.forEach((y, t) => { r[`ha_${nh(y)}`] = +h.ha[t].toFixed(3); r[`pct_${nh(y)}`] = B.tong[t] > 0 ? +(100 * h.ha[t] / B.tong[t]).toFixed(3) : ""; }); return r; });
   const tg = {lop: T("tổng có dữ liệu")}; B.ys.forEach((y, t) => { tg[`ha_${nh(y)}`] = +B.tong[t].toFixed(3); tg[`pct_${nh(y)}`] = 100; }); rows.push(tg);
-  return "﻿" + CORE.toCSV(rows, cot);
+  return CORE.toCSV(rows, cot);
 }
 function xbBangO(v, tong, kieu) {                 // chữ một ô của bảng
   const p = tong > 0 ? 100 * v / tong : 0, pc = p > 0 && p < 0.05 ? "<0.1" : p.toFixed(1);

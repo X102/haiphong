@@ -432,7 +432,7 @@ function a2bXuatTif() {
 }
 function a2bXuatCSV() {
   const S = A2BU.S; if (!S) return; const k2 = a2bPx2(S);
-  download(a2bTenTep("thong_ke") + ".csv", "﻿" + CORE.toCSV([0, 1, 2, 3, 4].map(i => ({ma: i, lop: A2B_LOP[i][0], ten: T(A2B_LOP[i][1]), so_diem_anh: S.tk.n[i], ti_le_pct: +(100 * S.tk.ti[i]).toFixed(3), dien_tich_ha: k2 ? +(S.tk.n[i] * k2 / 1e4).toFixed(4) : ""})), ["ma", "lop", "ten", "so_diem_anh", "ti_le_pct", "dien_tich_ha"]), "text/csv");
+  download(a2bTenTep("thong_ke") + ".csv", CORE.toCSV([0, 1, 2, 3, 4].map(i => ({ma: i, lop: A2B_LOP[i][0], ten: T(A2B_LOP[i][1]), so_diem_anh: S.tk.n[i], ti_le_pct: +(100 * S.tk.ti[i]).toFixed(3), dien_tich_ha: k2 ? +(S.tk.n[i] * k2 / 1e4).toFixed(4) : ""})), ["ma", "lop", "ten", "so_diem_anh", "ti_le_pct", "dien_tich_ha"]), "text/csv");
 }
 
 /* ---------------- lấy mẫu màu, số hoá tay ---------------- */
