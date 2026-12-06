@@ -344,6 +344,12 @@ function hqPhanCap(K) {
     if (K.wf && K.coNuoc && typeof VBD !== "undefined") { const ws = []; for (let y = ky.a; y <= ky.b; y++) if (K.wf[y]) ws.push(K.wf[y]);
       if (ws.length >= 2) { ky.nuoc = VBD.nuocKy(ws, K.N, o.nuocNg == null ? 50 : o.nuocNg); ky.boNuoc = o.boNuoc !== false;
         if (ky.boNuoc) for (let j = 0; j < g.h; j++) { const a = ra[j] / 1e4; for (let x = 0; x < g.w; x++) { const i = j * g.w + x; if (ky.nuoc[i] === 1 && ky.cls[i]) { ky.cls[i] = 0; ky.dtNuoc += a; } } } } }
+    if (typeof hqXoaApDung === "function") hqXoaApDung(K, ky);           // bản 3.35: vùng người dùng đã xoá vẫn bị loại khi phân cấp lại
+    hqDtKy(K, ky);
+  });
+}
+function hqDtKy(K, ky) {                                    // diện tích, hệ số góc trung bình theo cấp của một kỳ (từ ky.cls)
+    const g = K.g, ra = CORE.rowArea(g);
     const dt = new Float64Array(6), tbA = new Float64Array(6), dem = new Float64Array(6), xa = {}; let sR = 0, nR = 0, sN = 0, nN = 0;
     for (let j = 0; j < g.h; j++) { const a = ra[j] / 1e4;
       for (let x = 0; x < g.w; x++) { const i = j * g.w + x, k = ky.cls[i]; if (!k) continue;
@@ -351,7 +357,6 @@ function hqPhanCap(K) {
         if (K.xaIdx && K.xaIdx[i]) { const q = xa[K.xaIdx[i]] || (xa[K.xaIdx[i]] = new Float64Array(6)); q[k] += a; } } }
     ky.dt = dt; ky.tbA = Array.from(tbA, (s, k) => (dem[k] ? s / dem[k] : NaN)); ky.xa = xa; ky.r2tb = nR ? sR / nR : NaN; ky.ntb = nN ? sN / nN : NaN;
     ky.tong = dt[1] + dt[2] + dt[3] + dt[4] + dt[5]; ky.giam = dt[1] + dt[2]; ky.tang = dt[4] + dt[5];
-  });
 }
 function hqKyDang() { const K = HQ.kq; return K ? K.ky.find(q => q.k === HQ.ky) || K.ky[K.ky.length - 1] : null; }
 function hqPCua(ky) { return ky.P || (ky.P = HQC.pMang(ky.R)); }

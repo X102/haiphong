@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="vi" xml:lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Bản ứng dụng máy tính cho HP Geoportal</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    span.underline{text-decoration: underline;}
+    div.column{display: inline-block; vertical-align: top; width: 50%;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    ul.task-list{list-style: none;}
+  </style>
+  <style type="text/css">:root{--nen:#fff;--chu:#1f2933;--mo:#52606d;--vien:#e4e7eb;--nhan:#0b63ce;--bang:#f5f7fa}
+    @media (prefers-color-scheme: dark){:root{--nen:#14181d;--chu:#e4e7eb;--mo:#9aa5b1;--vien:#323f4b;--nhan:#5aa9ff;--bang:#1c232b}}
+    html{background:var(--nen)}body{max-width:980px;margin:0 auto;padding:24px 16px 60px;font:16px/1.65 "Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;color:var(--chu);background:var(--nen)}
+    h1{font-size:1.75em;line-height:1.3;margin:.2em 0 .6em}h2{font-size:1.35em;margin-top:1.8em;border-bottom:2px solid var(--vien);padding-bottom:.2em}h3{font-size:1.12em;margin-top:1.4em}
+    p,li{text-align:justify}a{color:var(--nhan)}code{background:var(--bang);padding:1px 4px;border-radius:4px;font-size:.92em}
+    table{border-collapse:collapse;width:100%;margin:12px 0;font-size:.92em;display:block;overflow-x:auto}th,td{border:1px solid var(--vien);padding:6px 8px;vertical-align:top;text-align:left}th{background:var(--bang)}
+    blockquote{border-left:4px solid var(--nhan);margin:12px 0;padding:4px 14px;color:var(--mo)}hr{border:0;border-top:1px solid var(--vien);margin:24px 0}
+    header#title-block-header{display:none}
+    </style>
+</head>
+<body>
+<header id="title-block-header">
+<h1 class="title">Bản ứng dụng máy tính cho HP Geoportal</h1>
+</header>
+<h1 id="bản-ứng-dụng-máy-tính-cho-hp-geoportal-chọn-công-nghệ-và-lộ-trình">Bản ứng dụng máy tính cho HP Geoportal: chọn công nghệ và lộ trình</h1>
+<p><em>Nghiên cứu kèm bản 3.35, ngày 07/12/2026. Khung dự án đi kèm nằm trong thư mục <code>desktop/</code> của kho, quy trình dựng nằm trong <code>.github/workflows/ung-dung.yml</code>.</em></p>
+<h2 id="câu-hỏi-và-kết-luận">1. Câu hỏi và kết luận</h2>
+<p>Câu hỏi đặt ra là có nên làm một bản geoportal cài được trên laptop như phần mềm thông thường hay không, viết bằng Rust hoặc ngôn ngữ nào cho chạy được trên Windows, macOS, Linux và tối ưu nhất.</p>
+<p>Kết luận của nghiên cứu là nên dùng <strong>Tauri 2</strong>: phần vỏ ứng dụng viết bằng Rust, giao diện và toàn bộ tính toán hiện có giữ nguyên là trang web, hiển thị bằng trình duyệt nhúng sẵn của hệ điều hành. Cách này không phải viết lại khoảng 27 nghìn dòng mã của trang, tệp cài chỉ cỡ vài MB thay vì cả trăm MB như Electron, và mở đường để về sau chuyển dần các phép tính nặng sang Rust. Điểm yếu cần chấp nhận là mỗi hệ điều hành hiển thị bằng một động cơ khác nhau; trên Windows (máy của anh) động cơ là WebView2, cùng lõi Chromium với Chrome và Edge, nên mọi chức năng chạy như trên trình duyệt, còn trên Linux một số chức năng mới (WebGPU) chưa có. Khi Tauri 3 ổn định, có thể bật động cơ Chromium nhúng (CEF) cho riêng bản Linux mà không đổi mã.</p>
+<p>Trong bản 3.35 đã có khung dự án Tauri 2 hoàn chỉnh (cấu hình, mã Rust, mã nối trang, biểu tượng, quy trình GitHub Actions dựng cho ba hệ điều hành). Cấu hình đã được kiểm theo lược đồ của <code>tauri-cli</code> 2.13.0, mã nối trang đã được kiểm trên chính trang geoportal bằng jsdom. Riêng phần Rust <strong>chưa được biên dịch</strong>, vì môi trường soạn không cài được bộ công cụ Rust; lần dựng đầu tiên trên máy anh hoặc trên GitHub Actions có thể cần sửa vài chỗ nhỏ.</p>
+<h2 id="geoportal-hiện-tại-nhìn-từ-góc-độ-đóng-gói">2. Geoportal hiện tại nhìn từ góc độ đóng gói</h2>
+<p>Geoportal là một tệp <code>index.html</code> khoảng 3,7 MB, tự chứa toàn bộ mã của các bản 2.x – 3.35. Các thư viện bản đồ (Leaflet, proj4, geotiff.js, FlatGeobuf, Geoman…) nạp từ CDN, dữ liệu đọc trực tuyến từ Hugging Face, Planetary Computer, Element 84, Copernicus Data Space, OpenStreetMap, Overture và nhiều dịch vụ khác. Trang đã dùng những khả năng sau của trình duyệt, và chính chúng quyết định việc chọn động cơ hiển thị:</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Khả năng</th>
+<th>Dùng ở đâu trong geoportal</th>
+<th>Nếu động cơ không có</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>IndexedDB, localStorage</td>
+<td>lưu tiến độ, bộ điểm, khoá API (mã hoá), kết quả Ảnh → bản đồ</td>
+<td>không lưu được giữa các lần mở</td>
+</tr>
+<tr class="even">
+<td>Web Worker, WASM</td>
+<td>giải nén ảnh, chạy mô hình (3.28), ảnh lớn chia phần (3.28.1)</td>
+<td>chậm hơn nhưng vẫn chạy</td>
+</tr>
+<tr class="odd">
+<td>WebGPU</td>
+<td>mô hình nhà, đường trong «Ảnh → bản đồ» (3.28)</td>
+<td>trang tự lùi về WASM, chậm hơn nhiều lần</td>
+</tr>
+<tr class="even">
+<td>WebCodecs</td>
+<td>video chính xác từng khung trong «Xếp tầng» (3.18.1)</td>
+<td>mất chức năng xuất video MP4</td>
+</tr>
+<tr class="odd">
+<td>Tải tệp bằng <code>&lt;a download&gt;</code> trỏ tới <code>blob:</code></td>
+<td>mọi chức năng xuất (CSV, GeoTIFF, GeoJSON, KML, ZIP báo cáo…)</td>
+<td>không xuất được tệp</td>
+</tr>
+<tr class="even">
+<td>Service worker, manifest</td>
+<td>cài như ứng dụng web (PWA, bản 2.9.1), chạy khi mất mạng</td>
+<td>không cài kiểu PWA được</td>
+</tr>
+<tr class="odd">
+<td>Clipboard</td>
+<td>chép toạ độ, KML sang Google Earth (3.25)</td>
+<td>phải chép tay</td>
+</tr>
+</tbody>
+</table>
+<p>Bản PWA (2.9.1) đã cho phép «cài» geoportal từ Chrome, Edge. Bản ứng dụng máy tính đem lại thêm những điều PWA không làm được: tệp cài phát hành như phần mềm (không phụ thuộc trình duyệt người dùng đang dùng), hộp «Lưu thành…» của hệ điều hành cho mọi tệp xuất, mở liên kết ngoài bằng trình duyệt mặc định, và quan trọng nhất là cửa để chạy mã Rust trên máy: đọc ảnh GeoTIFF rất lớn ngay trên đĩa, tính song song nhiều nhân, ghi tệp hàng GB không qua bộ nhớ của trang.</p>
+<h2 id="các-phương-án">3. Các phương án</h2>
+<table style="width:100%;">
+<colgroup>
+<col style="width: 16%" />
+<col style="width: 16%" />
+<col style="width: 16%" />
+<col style="width: 16%" />
+<col style="width: 16%" />
+<col style="width: 16%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Phương án</th>
+<th>Ngôn ngữ phần lõi</th>
+<th>Động cơ hiển thị</th>
+<th>Cỡ tệp cài (tham khảo)</th>
+<th>Mức trưởng thành cuối 2026</th>
+<th>Phải viết lại giao diện?</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Tauri 2</strong></td>
+<td>Rust</td>
+<td>webview của hệ điều hành</td>
+<td>vài MB</td>
+<td>ổn định, dòng 2.12 – 2.13</td>
+<td>không</td>
+</tr>
+<tr class="even">
+<td>Tauri 3 + CEF</td>
+<td>Rust</td>
+<td>Chromium nhúng (tuỳ chọn)</td>
+<td>lớn như Electron</td>
+<td>alpha (3.0.0-alpha.6, 11/2026)</td>
+<td>không</td>
+</tr>
+<tr class="odd">
+<td>Electron</td>
+<td>Node.js</td>
+<td>Chromium nhúng</td>
+<td>85 – 320 MB</td>
+<td>rất ổn định</td>
+<td>không</td>
+</tr>
+<tr class="even">
+<td>Wails v3</td>
+<td>Go</td>
+<td>webview của hệ điều hành</td>
+<td>vài MB</td>
+<td>vừa ra bản chính thức, nguồn còn vênh nhau</td>
+<td>không</td>
+</tr>
+<tr class="odd">
+<td>Electrobun</td>
+<td>TypeScript chạy trên Bun</td>
+<td>webview của hệ điều hành</td>
+<td>tuỳ cách đóng gói</td>
+<td>v1 ổn định, còn mới</td>
+<td>không</td>
+</tr>
+<tr class="even">
+<td>Neutralino</td>
+<td>C++ (nhẹ)</td>
+<td>webview của hệ điều hành</td>
+<td>dưới 5 MB</td>
+<td>ổn định, ít API</td>
+<td>không</td>
+</tr>
+<tr class="odd">
+<td>Flutter, Qt</td>
+<td>Dart, C++</td>
+<td>tự vẽ</td>
+<td>20 – 60 MB</td>
+<td>ổn định</td>
+<td><strong>có</strong>, viết lại toàn bộ</td>
+</tr>
+<tr class="even">
+<td>PWA (đã có)</td>
+<td>không</td>
+<td>trình duyệt người dùng</td>
+<td>0</td>
+<td>đã chạy từ 2.9.1</td>
+<td>không</td>
+</tr>
+</tbody>
+</table>
+<p>Các số đo so sánh Tauri với Electron trên mạng chênh nhau nhiều tuỳ cách đo, nhưng cùng một chiều. Một phép thử tháng 7/2026 cho ứng dụng «Hello World» Tauri 3,2 MB so với 85 MB của Electron 34, ứng dụng sáu cửa sổ 8,6 MB so với 244 MB, bộ nhớ lúc nghỉ 42 MB so với 168 MB; phép thử của Hopp với sáu cửa sổ đo được khoảng 172 MB so với 409 MB bộ nhớ; Better Stack đo một ứng dụng mẫu được 57 MB (Tauri) so với 323 MB (Electron). Các tác giả đều lưu ý rằng nên đo trên chính ứng dụng của mình. Với geoportal, phần nặng là trang web 3,7 MB và dữ liệu đọc trực tuyến, nên tệp cài Tauri ước khoảng 5 – 10 MB (con số ước lượng, chưa dựng thật).</p>
+<p>Flutter hay Qt loại ngay vì phải viết lại toàn bộ giao diện và mọi lõi tính toán đang chạy trong trình duyệt. Electron chắc chắn chạy được mọi chức năng vì mang theo Chromium, nhưng nặng gấp hàng chục lần và lõi là Node.js chứ không phải Rust. Wails và Electrobun có cùng kiến trúc với Tauri (webview của hệ điều hành) nên mang cùng ưu, nhược điểm về động cơ, trong khi cộng đồng, plugin và công cụ phát hành của Tauri đầy đủ hơn và lõi Rust đúng với hướng anh muốn. Neutralino nhẹ nhất nhưng ít API, không có cầu nối nhị phân để ghi tệp lớn.</p>
+<h2 id="động-cơ-hiển-thị-trên-từng-hệ-điều-hành">4. Động cơ hiển thị trên từng hệ điều hành</h2>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Hệ điều hành</th>
+<th>Động cơ của Tauri 2</th>
+<th>Ảnh hưởng tới geoportal</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Windows 10 (từ 4/2018), 11</td>
+<td>WebView2, lõi Chromium, cập nhật cùng Edge</td>
+<td>chạy như Chrome: WebGPU, WebCodecs, IndexedDB đều có</td>
+</tr>
+<tr class="even">
+<td>macOS 11 trở lên</td>
+<td>WKWebView, lõi Safari</td>
+<td>WebGPU có từ macOS 26 (Safari 26); thẻ <code>&lt;a download&gt;</code> trỏ tới <code>blob:</code> không tải được, đã xử lý bằng mã nối</td>
+</tr>
+<tr class="odd">
+<td>Linux (Ubuntu 22.04 trở lên…)</td>
+<td>WebKitGTK</td>
+<td>chưa có WebGPU (mô hình trong Ảnh → bản đồ chạy WASM, chậm hơn); WebCodecs chưa chắc có trong bản ổn định, video Xếp tầng có thể không xuất được</td>
+</tr>
+</tbody>
+</table>
+<p>Tauri 3 tách phần động cơ thành «runtime»: ngoài webview của hệ điều hành (wry) có thêm runtime CEF nhúng Chromium. Đây là cách dứt điểm sự khác biệt trên Linux, nhưng hiện mới ở alpha, và các báo cáo lỗi cho thấy bản Linux với CEF còn vướng việc đóng gói thư viện đồ hoạ và màn hình đồng ý lần đầu của Chromium. Đề xuất là chờ bản ổn định rồi mới bật CEF cho riêng bản Linux.</p>
+<h2 id="những-điểm-phải-xử-lý-khi-đưa-trang-web-vào-ứng-dụng">5. Những điểm phải xử lý khi đưa trang web vào ứng dụng</h2>
+<p><strong>Tải và lưu tệp.</strong> Mọi chức năng xuất của geoportal tạo một <code>Blob</code>, gắn vào thẻ <code>&lt;a download&gt;</code> rồi bấm. Trên WKWebView cách này không chạy (lỗi đã ghi nhận ở WebKit và ở Tauri), còn trên các webview khác hành vi tải xuống mỗi nơi một kiểu. Mã nối <code>shim.js</code> (chạy trước trang) bắt mọi lần tải như vậy, lấy đúng <code>Blob</code> mà trang đã tạo, gửi nguyên dạng nhị phân sang Rust (Tauri 2 cho phép gửi <code>Uint8Array</code> làm thân yêu cầu dạng <code>application/octet-stream</code>, không qua JSON) kèm tên tệp trong tiêu đề, rồi lệnh Rust <code>luu_tep</code> mở hộp «Lưu thành…» tại thư mục Tải về và ghi tệp. Trang không phải sửa dòng nào. Vì trang thu hồi địa chỉ <code>blob:</code> sau 0,5 – 4 giây, mã nối giữ <code>Blob</code> thêm hai phút để hộp lưu mở lâu vẫn ghi được.</p>
+<p><strong>Liên kết ra ngoài.</strong> <code>window.open</code> tới Google Earth, Google Maps, Street View, Yandex… và các thẻ <code>target="_blank"</code> được chuyển thành lệnh <code>mo_lien_ket</code>, mở bằng trình duyệt mặc định. Nếu trang tự chuyển địa chỉ ra ngoài (ví dụ <code>mailto:</code> của nút Báo lỗi), bộ lọc điều hướng trong Rust chặn lại và mở bằng chương trình của máy, cửa sổ geoportal giữ nguyên.</p>
+<p><strong>Nguồn gốc trang và CORS.</strong> Trong ứng dụng, trang có nguồn gốc <code>https://tauri.localhost</code> (Windows, đã bật <code>useHttpsScheme</code>) hoặc <code>tauri://localhost</code> (macOS, Linux) thay vì <code>https://x102.github.io</code>. Các máy chủ trả <code>Access-Control-Allow-Origin: *</code> (Hugging Face, Planetary Computer, Element 84, Overpass, Nominatim, Open-Meteo…) không bị ảnh hưởng. Máy chủ nào chỉ cho phép đúng địa chỉ GitHub Pages sẽ từ chối; khi chạy thử phải đi qua danh sách nguồn ở mục 9, nguồn nào lỗi thì thêm một lệnh Rust tải hộ (hoặc plugin HTTP của Tauri với danh sách địa chỉ được phép).</p>
+<p><strong>Service worker và nút Cài.</strong> Ứng dụng đã đóng gói sẵn trang nên không cần service worker; mã nối chặn việc đăng ký và báo cho phần PWA của trang biết đây đã là ứng dụng để ẩn nút «Cài ứng dụng».</p>
+<p><strong>Kéo thả tệp.</strong> WebView2 thay bộ xử lý kéo thả của trang bằng bộ của Tauri; cấu hình đặt <code>dragDropEnabled: false</code> để việc kéo tệp CSV, GeoJSON, GeoTIFF vào bản đồ chạy như trên web.</p>
+<p><strong>Dữ liệu lưu cục bộ.</strong> IndexedDB, localStorage của ứng dụng nằm riêng trong thư mục dữ liệu của ứng dụng, không dùng chung với bản web vì khác nguồn gốc. Muốn chuyển tiến độ giữa web và ứng dụng thì dùng chức năng xuất, nhập phiên làm việc đã có.</p>
+<p><strong>An toàn.</strong> Trang chỉ gọi được ba lệnh riêng (<code>luu_tep</code>, <code>mo_lien_ket</code>, <code>thong_tin</code>); tệp quyền <code>capabilities/default.json</code> chỉ cấp quyền lõi mặc định, không cấp thẳng quyền đọc ghi đĩa hay chạy lệnh cho trang. Lệnh <code>mo_lien_ket</code> chỉ mở <code>http</code>, <code>https</code>, <code>mailto</code>; tên tệp lưu được làm sạch ký tự cấm và không được chứa đường dẫn.</p>
+<h2 id="rust-dùng-vào-việc-gì">6. Rust dùng vào việc gì</h2>
+<p>Rust tham gia ở ba tầng, theo thứ tự nên làm:</p>
+<ol type="1">
+<li><strong>Vỏ ứng dụng</strong> (đã có trong 3.35): cửa sổ, hộp lưu tệp, mở liên kết, một phiên bản duy nhất, nhớ kích thước cửa sổ.</li>
+<li><strong>Rust biên dịch sang WebAssembly cho các lõi tính toán nặng</strong>, dùng chung cho cả bản web lẫn bản ứng dụng: hồi quy theo từng điểm ảnh và phân cấp (Hồi quy chỉ số), RPCA, Gi* (Nhiệt và nước ven biển), biến đổi khoảng cách (vùng đệm 3.33), véc-tơ hoá vùng. Lợi ích đến với mọi người dùng, kể cả người chỉ mở trang web, và không phụ thuộc động cơ hiển thị.</li>
+<li><strong>Lệnh gốc chỉ có trong ứng dụng</strong> cho những việc trình duyệt làm kém: đọc GeoTIFF, COG nhiều GB ngay trên đĩa; tính song song trên mọi nhân CPU; ghi thẳng ZIP báo cáo lớn xuống đĩa; giữ bộ nhớ đệm ảnh trên đĩa để làm việc ngoại tuyến ở thực địa. Nên ưu tiên các crate thuần Rust (đọc TIFF, nén) trước khi nghĩ tới GDAL, vì GDAL cần thư viện C riêng cho từng hệ điều hành và làm việc dựng ba nền tảng phức tạp hơn nhiều.</li>
+</ol>
+<h2 id="phát-hành-và-cập-nhật">7. Phát hành và cập nhật</h2>
+<p>Quy trình <code>ung-dung.yml</code> dùng <code>tauri-apps/tauri-action@v1</code> theo hướng dẫn chính thức của Tauri: mỗi lần bấm tay hoặc đẩy thẻ <code>app-v*</code>, GitHub dựng song song tệp cài Windows (<code>.exe</code> NSIS, <code>.msi</code>), macOS (<code>.dmg</code> cho Apple Silicon và Intel), Linux (<code>.deb</code>, <code>.rpm</code>, <code>.AppImage</code>) rồi đưa lên trang Releases dưới dạng bản nháp. Trước đó máy chủ Linux chạy thêm các bài kiểm của phần Rust (<code>cargo test</code>).</p>
+<p>Về thời gian chạy WebView2 trên Windows, Tauri có năm chế độ; cấu hình chọn chế độ mặc định vì Windows 10 (từ 4/2018) và Windows 11 đã có sẵn WebView2:</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Chế độ</th>
+<th>Cần mạng khi cài</th>
+<th>Tăng cỡ tệp cài</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>downloadBootstrapper (mặc định, đang dùng)</td>
+<td>có, nếu máy chưa có WebView2</td>
+<td>0 MB</td>
+</tr>
+<tr class="even">
+<td>embedBootstrapper</td>
+<td>có</td>
+<td>khoảng 1,8 MB</td>
+</tr>
+<tr class="odd">
+<td>offlineInstaller</td>
+<td>không</td>
+<td>khoảng 127 MB</td>
+</tr>
+<tr class="even">
+<td>fixedVersion</td>
+<td>không</td>
+<td>khoảng 180 MB</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Ký số.</strong> Bản dựng chưa ký số vẫn cài được, nhưng Windows hiện cảnh báo SmartScreen (bấm «More info → Run anyway»), còn macOS chặn ứng dụng tải từ mạng. Cấu hình đã đặt ký ad-hoc cho macOS (<code>signingIdentity: "-"</code>), theo hướng dẫn của Tauri là đủ để máy Apple Silicon không báo «ứng dụng bị hỏng»; người dùng vẫn phải bấm chuột phải → Open ở lần đầu. Muốn hết hẳn cảnh báo cần chứng chỉ ký mã cho Windows và tài khoản Apple Developer (ký Developer ID, công chứng) cho macOS; Linux không cần ký.</p>
+<p><strong>Tự cập nhật.</strong> Plugin updater của Tauri đọc bản mới từ GitHub Releases và kiểm chữ ký số riêng của bản cập nhật. Việc này nên làm sau khi bản đầu tiên chạy ổn trên ba hệ điều hành.</p>
+<h2 id="đề-xuất-và-lộ-trình">8. Đề xuất và lộ trình</h2>
+<ol type="1">
+<li><strong>Giai đoạn 1 (xong trong 3.35):</strong> khung Tauri 2 bọc trang hiện có, ba lệnh Rust, mã nối, biểu tượng, quy trình GitHub Actions, bài kiểm mã nối trên trang thật.</li>
+<li><strong>Giai đoạn 2:</strong> dựng lần đầu trên máy Windows của anh (<code>npm run chay</code>), sửa lỗi biên dịch nếu có, rồi chạy quy trình GitHub để có tệp cài ba hệ điều hành; đi hết danh sách kiểm ở mục 9 trên ít nhất Windows và một máy macOS hoặc Linux.</li>
+<li><strong>Giai đoạn 3:</strong> tự cập nhật qua GitHub Releases; cân nhắc chứng chỉ ký số nếu phát cho nhiều người.</li>
+<li><strong>Giai đoạn 4:</strong> chuyển dần lõi tính toán nặng sang Rust → WASM (dùng chung web và ứng dụng); thêm lệnh gốc đọc ảnh lớn trên đĩa và bộ nhớ đệm ngoại tuyến.</li>
+<li><strong>Khi Tauri 3 ổn định:</strong> nâng cấp, bật runtime CEF cho riêng bản Linux nếu người dùng Linux cần WebGPU hoặc video Xếp tầng.</li>
+</ol>
+<p>Chỉ nên chọn Electron nếu cần ngay lập tức hành vi giống hệt nhau trên mọi hệ điều hành và chấp nhận tệp cài trên 100 MB.</p>
+<h2 id="danh-sách-kiểm-khi-chạy-thử-trên-máy-thật">9. Danh sách kiểm khi chạy thử trên máy thật</h2>
+<ul>
+<li>Mở ứng dụng, trang hiện đủ bản đồ nền, danh sách năm, ngôn ngữ vi/ru/en; mở lần hai thì cửa sổ cũ được đưa lên trước.</li>
+<li>Nguồn dữ liệu: lớp tham chiếu Hugging Face; Sentinel-2, Landsat, Sentinel-1 trực tuyến (Planetary Computer, Element 84); khoá Copernicus Data Space (Sentinel-3, Sentinel-5P); OSM, Overpass, Nominatim; Overture; ERA5, GloFAS, NASA POWER, NOAA; Wayback, EOX; trợ lý AI và relay. Nguồn nào báo lỗi CORS thì ghi lại.</li>
+<li>Xuất tệp: CSV điểm mẫu, GeoTIFF, GeoJSON, KML, ảnh bản đồ 300 dpi, Báo cáo tổng hợp HTML và ZIP lớn (vài trăm MB); bấm Huỷ ở hộp lưu.</li>
+<li>Liên kết ngoài: Google Earth, Google Maps, Street View, Yandex; nút Báo lỗi (thư).</li>
+<li>Kéo thả tệp vào bản đồ; nhập, xuất phiên làm việc; tắt mở lại vẫn còn tiến độ.</li>
+<li>«Ảnh → bản đồ» với mô hình (WebGPU trên Windows, macOS 26; WASM trên Linux); video «Xếp tầng» MP4.</li>
+<li>Chép KML sang Google Earth (clipboard).</li>
+</ul>
+<h2 id="cách-dựng-trên-máy">10. Cách dựng trên máy</h2>
+<p>Trên Windows cần cài Rust qua <code>rustup</code> (bộ công cụ MSVC), Microsoft C++ Build Tools và Node.js; WebView2 đã có sẵn. Trên macOS cần Xcode Command Line Tools; trên Linux cần các gói <code>libwebkit2gtk-4.1-dev</code>, <code>librsvg2-dev</code>, <code>patchelf</code> như trong quy trình GitHub. Sau đó, ở thư mục gốc của kho (đã có <code>index.html</code> mới nhất):</p>
+<pre><code>cd desktop
+npm install
+npm run chay      # mở ứng dụng ở chế độ phát triển
+npm run dung      # dựng tệp cài vào desktop/src-tauri/target/release/bundle/</code></pre>
+<p>Phiên bản ứng dụng ghi ở ba chỗ (<code>desktop/package.json</code>, <code>desktop/src-tauri/Cargo.toml</code>, <code>desktop/src-tauri/tauri.conf.json</code>) và nên đổi cùng lúc với số bản của geoportal.</p>
+<h2 id="giới-hạn-của-nghiên-cứu-này">11. Giới hạn của nghiên cứu này</h2>
+<p>Môi trường soạn không tải được bộ công cụ Rust nên mã Rust chưa qua trình biên dịch; các phần đã kiểm là cấu hình (đúng lược đồ <code>tauri-cli</code> 2.13.0), biểu tượng (dựng bằng <code>tauri icon</code>), mã nối trang (11 mục trên trang giả và 4 mục trên trang geoportal thật trong jsdom) và cú pháp quy trình GitHub. Các số đo cỡ tệp, bộ nhớ lấy từ bài viết của bên thứ ba, chưa đo trên geoportal. Tình trạng WebGPU, WebCodecs trong WebKitGTK và trạng thái phát hành của Wails v3, Tauri 3 thay đổi nhanh, cần xem lại khi bắt đầu giai đoạn 2.</p>
+<h2 id="nguồn">Nguồn</h2>
+<ul>
+<li>Tauri, hướng dẫn dựng và phát hành bằng GitHub Actions: <a href="https://v2.tauri.app/distribute/pipelines/github/" class="uri">https://v2.tauri.app/distribute/pipelines/github/</a></li>
+<li>Tauri, trình cài Windows và các chế độ WebView2: <a href="https://v2.tauri.app/distribute/windows-installer/" class="uri">https://v2.tauri.app/distribute/windows-installer/</a></li>
+<li>Tauri, runtime Chromium Embedded Framework (Tauri 3): <a href="https://v3.tauri.app/develop/cef/" class="uri">https://v3.tauri.app/develop/cef/</a></li>
+<li>Tauri v3 alpha, runtime wry và CEF: <a href="https://dev.to/ahmadazimi/tauri-v3-alpha-explained-decoupled-webview-runtimes-wry-vs-cef-and-the-v2-migration-guide-51dj" class="uri">https://dev.to/ahmadazimi/tauri-v3-alpha-explained-decoupled-webview-runtimes-wry-vs-cef-and-the-v2-migration-guide-51dj</a></li>
+<li>Các phiên bản tauri-runtime-cef: <a href="https://crates.io/crates/tauri-runtime-cef/versions" class="uri">https://crates.io/crates/tauri-runtime-cef/versions</a></li>
+<li>Lỗi CEF trên Linux với Chromium 151: <a href="https://github.com/tauri-apps/tauri/issues/15979" class="uri">https://github.com/tauri-apps/tauri/issues/15979</a></li>
+<li>Dùng CEF cho bản Linux (WebRTC): <a href="https://blogs.lupyd.com/blog/tauri-webrtc-video-calls-linux-cef/" class="uri">https://blogs.lupyd.com/blog/tauri-webrtc-video-calls-linux-cef/</a></li>
+<li>tauri-action: <a href="https://github.com/tauri-apps/tauri-action" class="uri">https://github.com/tauri-apps/tauri-action</a></li>
+<li>Tauri, <code>InvokeBody</code> (thân yêu cầu nhị phân): <a href="https://docs.rs/tauri/2.11.1/tauri/ipc/enum.InvokeBody.html" class="uri">https://docs.rs/tauri/2.11.1/tauri/ipc/enum.InvokeBody.html</a></li>
+<li>Tauri, <code>invoke</code> phía JavaScript: <a href="https://v2.tauri.app/reference/javascript/api/namespacecore" class="uri">https://v2.tauri.app/reference/javascript/api/namespacecore</a></li>
+<li>Tauri, sự kiện tải xuống <code>DownloadEvent</code>: <a href="https://docs.rs/tauri-runtime/2.10.0/src/tauri_runtime/webview.rs.html" class="uri">https://docs.rs/tauri-runtime/2.10.0/src/tauri_runtime/webview.rs.html</a></li>
+<li>Tauri, lỗi tải tệp bằng liên kết trên macOS: <a href="https://github.com/tauri-apps/tauri/issues/4633" class="uri">https://github.com/tauri-apps/tauri/issues/4633</a></li>
+<li>WebKit, <code>blob:</code> với thuộc tính download trong WKWebView: <a href="https://bugs.webkit.org/show_bug.cgi?id=216918" class="uri">https://bugs.webkit.org/show_bug.cgi?id=216918</a></li>
+<li>So sánh Tauri và Electron 2026: <a href="https://tech-insider.org/tauri-vs-electron-2026/" class="uri">https://tech-insider.org/tauri-vs-electron-2026/</a></li>
+<li>Hopp, hiệu năng và cỡ tệp Tauri, Electron: <a href="https://dev.to/gethopp/tauri-vs-electron-performance-bundle-size-and-the-real-trade-offs-1el4" class="uri">https://dev.to/gethopp/tauri-vs-electron-performance-bundle-size-and-the-real-trade-offs-1el4</a></li>
+<li>Better Stack, Tauri, Electron, Deno Desktop, Electrobun: <a href="https://betterstack.com/community/guides/scaling-nodejs/tauri-vs-electron-vs-deno-vs-electrobun/" class="uri">https://betterstack.com/community/guides/scaling-nodejs/tauri-vs-electron-vs-deno-vs-electrobun/</a></li>
+<li>Tauri, Electron, Neutralino 2026: <a href="https://dev.to/royce_fabbd83cb268312e928/tauri-vs-electron-vs-neutralino-2026-javascript-desktop-app-decision-guide-2kaf" class="uri">https://dev.to/royce_fabbd83cb268312e928/tauri-vs-electron-vs-neutralino-2026-javascript-desktop-app-decision-guide-2kaf</a></li>
+<li>WebGPU trên các trình duyệt lớn (Safari 26): <a href="https://web.dev/blog/webgpu-supported-major-browsers" class="uri">https://web.dev/blog/webgpu-supported-major-browsers</a></li>
+<li>WebKit, WebGPU chưa có ở bản GTK: <a href="https://bugs.webkit.org/show_bug.cgi?id=257694" class="uri">https://bugs.webkit.org/show_bug.cgi?id=257694</a></li>
+<li>Igalia, tiến độ WebKit tháng 3/2026 (đa phương tiện, WebCodecs): <a href="https://blogs.igalia.com/webkit/blog/2026/wip-58/" class="uri">https://blogs.igalia.com/webkit/blog/2026/wip-58/</a></li>
+<li>WebKitGTK 2.50: <a href="https://webkitgtk.org/2025/11/26/webkitgtk-2.50.html" class="uri">https://webkitgtk.org/2025/11/26/webkitgtk-2.50.html</a></li>
+<li>Microsoft, phân phối WebView2: <a href="https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution" class="uri">https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution</a></li>
+<li>Wails v3: <a href="https://v3.wails.io" class="uri">https://v3.wails.io</a> và <a href="https://github.com/wailsapp/wails/releases" class="uri">https://github.com/wailsapp/wails/releases</a></li>
+<li>Electrobun: <a href="https://github.com/blackboardsh/electrobun" class="uri">https://github.com/blackboardsh/electrobun</a>, <a href="https://news.lavx.hu/article/electrobun-reaches-v1-a-new-contender-in-desktop-app-frameworks" class="uri">https://news.lavx.hu/article/electrobun-reaches-v1-a-new-contender-in-desktop-app-frameworks</a></li>
+</ul>
+</body>
+</html>

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "HP Geoportal",
+  "version": "3.35.0",
+  "identifier": "io.github.x102.haiphong",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "node chuan_bi.mjs",
+    "beforeDevCommand": { "script": "node chuan_bi.mjs", "wait": true }
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "url": "index.html",
+        "title": "HP Geoportal",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 600,
+        "center": true,
+        "dragDropEnabled": false,
+        "useHttpsScheme": true,
+        "zoomHotkeysEnabled": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "Phạm Đăng Hiển",
+    "homepage": "https://x102.github.io/haiphong",
+    "copyright": "© 2026 Phạm Đăng Hiển, giấy phép MIT",
+    "category": "Education",
+    "shortDescription": "Geoportal giám sát lớp phủ và biến động bằng ảnh vệ tinh",
+    "longDescription": "Bản ứng dụng máy tính của HP Geoportal: lấy mẫu nhiều năm, phân loại, hồi quy chỉ số, vùng biến động, giám sát toàn diện, nhiệt và nước ven biển trên ảnh Sentinel, Landsat đọc trực tuyến.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "Russian"],
+        "displayLanguageSelector": false
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    },
+    "linux": {
+      "deb": { "depends": [] }
+    }
+  }
+}

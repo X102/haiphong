@@ -1,0 +1,35 @@
+[package]
+name = "hp-geoportal"
+version = "3.35.0"
+description = "HP Geoportal: giám sát lớp phủ và biến động bằng ảnh vệ tinh (bản ứng dụng máy tính)"
+authors = ["Phạm Đăng Hiển"]
+license = "MIT"
+repository = "https://github.com/X102/haiphong"
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+# Tên thư viện khác tên chương trình để tránh trùng tên tệp khi dựng trên Windows.
+name = "hp_geoportal_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+
+[profile.release]
+# Tệp cài nhỏ hơn; phần nặng của ứng dụng vẫn là trang web.
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
