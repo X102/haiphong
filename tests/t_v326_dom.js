@@ -3,8 +3,9 @@
 // Kiểm: ô tích chọn vùng, nút, hộp thoại tự xem trước; mốc quanh thời điểm = đúng hai ngày quan sát 15/05 và 15/06/2020; mặt nạ vùng trên
 // khung ảnh khớp diện tích vùng; kênh đỏ (B4) trong vùng tăng mạnh, ngoài vùng gần như không đổi; đổi tổ hợp băng (hồng ngoại màu giả, tự
 // chọn) và chỉ số chỉ vẽ lại, không đọc thêm ảnh; NDVI trong vùng trước ≈ 0.8, sau ≈ 0.3; mốc đầu – cuối kỳ (ảnh tổng hợp năm); hai ngày
-// tự chọn; Esri Wayback chọn đúng bản trước và bản đầu tiên có ảnh mới (giả lập tilemap), báo khi chưa có ảnh mới; xuất PNG; ZIP kèm
-// GeoTIFF và CSV; tiếng Nga.
+// tự chọn; Esri Wayback chọn theo ngày chụp (bản 3.36; giả lập tilemap và lớp siêu dữ liệu): bỏ qua bản phát hành lại ảnh cũ dưới mã ô mới,
+// «SAU?» khi chỉ có ảnh chụp giữa hai ngày quan sát, ô sau trống khi không có ảnh chụp sau thay đổi, lùi về ngày phát hành khi không đọc được
+// siêu dữ liệu; xuất PNG; ZIP kèm GeoTIFF và CSV; tiếng Nga.
 const {ok, xong} = require("./kiemtra"), {moTrang, loiJS} = require("./trang");
 (async () => {
   const {w, $, E, sleep, key, until, errs, blobs, docBlob} = moTrang({geoman: true});
@@ -46,8 +47,12 @@ const {ok, xong} = require("./kiemtra"), {moTrang, loiJS} = require("./trang");
   dat("hqKy", "2019-2020"); E(`hqTab("vbd")`); await sleep(400);
   await until(() => E(`!!hqVbdDS(HQ.kq, hqKyDang()).ds[0].tg`), 5000, "thời điểm vùng 1");
   const tin = () => [...$("msgs").children].map(d => d.textContent).slice(-1)[0] || "";
-  // Esri Wayback giả lập: bản phát hành trước 09/06/2021 vẫn là ảnh của bản 29/03/2017; từ 09/06/2021 có ảnh mới
-  E(`window.WBMOI = "2021-06-09"; timCha = async (rel, c) => { const q = REL.find(x => String(x[1]) === String(rel)); return {r: q && q[0] >= WBMOI ? 48376 : 5205, o: oCha(c, 0), k: 0}; };
+  // Esri Wayback giả lập: trước 02/09/2020 là ô của bản 29/03/2017 (chụp 02/11/2016); từ 02/09/2020 Esri phát hành lại CÙNG lần chụp đó
+  // dưới mã ô mới (bản 2018-12-12 giả); từ 09/06/2021 mới có lần chụp mới (WBCHUP). Thay đổi giữa 15/05 và 15/06/2020.
+  E(`window.WBMOI = "2021-06-09"; window.WBPH = "2020-09-02"; window.WBCHUP = "2021-05-20"; window.WBLOI = false;
+     timCha = async (rel, c) => { const q = REL.find(x => String(x[1]) === String(rel)), d = q ? q[0] : ""; return {r: d >= WBMOI ? 48376 : d >= WBPH ? 13045 : 5205, o: oCha(c, 0), k: 0}; };
+     wbChup = async (rel, lon, lat, z) => { if (WBLOI) return undefined; const q = REL.find(x => String(x[1]) === String(rel)), d = q ? q[0] : "";
+       return {ngay: d >= WBMOI ? WBCHUP : "2016-11-02", res: 0.5, nguon: "Maxar"}; };
      xbAnh = async () => { const c = document.createElement("canvas"); c.width = c.height = 256; return c; }; 0`);
 
   // ---------- 1. chọn vùng, mở hộp thoại
@@ -88,8 +93,12 @@ const {ok, xong} = require("./kiemtra"), {moTrang, loiJS} = require("./trang");
   chon("bcaTo", "that"); await sleep(30);
 
   // ---------- 4. Esri Wayback
-  const WB = E(`(() => { const S = BCA.S; return S.wb ? {t: S.wb.truoc.ban, s: S.wb.sau.ban, moi: S.wb.sau.moi, cv: !!S.wb.truoc.cv} : null; })()`);
-  ok(WB && WB.t === "2017-03-29" && WB.s === "2021-06-09" && WB.moi && WB.cv, `Esri Wayback: trước = bản ${WB && WB.t}; sau = bản đầu tiên có ảnh mới ${WB && WB.s} (tìm chia đôi qua các bản cũ)`);
+  const WB = E(`(() => { const S = BCA.S; return S.wb ? {tc: S.wb.truoc.chup, t: S.wb.truoc.ban, sc: S.wb.sau.chup, s: S.wb.sau.ban, kieu: S.wb.sau.kieu, moi: S.wb.sau.moi, cv: !!S.wb.truoc.cv && !!S.wb.sau.cv,
+    theo: S.wb.theoChup, nh: bcaNhanWB(S, 1).join(" | ")} : null; })()`);
+  ok(WB && WB.theo && WB.tc === "2016-11-02" && WB.t === "2017-03-29" && WB.sc === "2021-05-20" && WB.s === "2021-06-09" && WB.kieu === "sau" && WB.moi && WB.cv && /chụp 20\/05\/2021/.test(WB.nh),
+     `Esri Wayback theo ngày chụp: trước = chụp ${WB && WB.tc} (bản ${WB && WB.t}); sau = chụp ${WB && WB.sc} (bản ${WB && WB.s}); nhãn «${WB && WB.nh}»`);
+  const PH = await E(`(async () => { BCA.tok++; const S = BCA.S, R = await bcaWBph(S.g, "2020-05-15", "2020-06-15", 420, BCA.tok); return R.sau.ban; })()`);
+  ok(typeof PH === "string" && PH !== "2021-06-09", `cách cũ (theo ngày phát hành) chọn ô «sau» là bản phát hành lại ảnh cũ ${PH}; cách mới bỏ qua bản này`);
 
   // ---------- 5. đầu – cuối kỳ; hai ngày tự chọn
   chon("bcaMoc", "nam"); await sleep(30); $("bcaXemB").click(); await sleep(50); await until(() => E("!!BCA.S && !BCA.chay && BCA.S.Mo.cach === 'nam'"), 60000, "ảnh tổng hợp năm");
@@ -98,9 +107,15 @@ const {ok, xong} = require("./kiemtra"), {moTrang, loiJS} = require("./trang");
   chon("bcaMoc", "tu"); await sleep(30); $("bcaD1").value = "2019-03-10"; $("bcaD2").value = "2021-03-20"; $("bcaCua").value = "10"; $("bcaCua").dispatchEvent(new w.Event("change"));
   $("bcaXemB").click(); await sleep(50); await until(() => E("!!BCA.S && !BCA.chay && BCA.S.Mo.cach === 'tu'"), 30000, "hai ngày tự chọn");
   ok(E("BCA.S.Ms.map(M => M.ngay).join()") === "2019-03-15,2021-03-15", "hai ngày tự chọn 10/03/2019 và 20/03/2021 (± 10 ngày): cảnh 15/03/2019 và 15/03/2021");
-  // không có ảnh Wayback mới
-  E(`WBMOI = "9999"; 0`); chon("bcaMoc", "tg"); await sleep(30); $("bcaXemB").click(); await sleep(50); await until(() => E("!!BCA.S && !BCA.chay && BCA.S.Mo.cach === 'tg'"), 30000, "xem lại");
-  ok(E("BCA.S.wb && BCA.S.wb.sau.moi") === false && E("BCA.S.wb.sau.ban") === "2017-03-29", "khi chưa có ảnh độ phân giải cao mới sau thay đổi: ghi nhận (dòng «chưa có ảnh độ phân giải cao mới hơn»)");
+  // chỉ có ảnh chụp giữa hai ngày quan sát
+  E(`WBCHUP = "2020-06-01"; WBC_NHO.clear(); 0`); chon("bcaMoc", "tg"); await sleep(30); $("bcaXemB").click(); await sleep(50); await until(() => E("!!BCA.S && !BCA.chay && BCA.S.Mo.cach === 'tg'"), 30000, "xem lại (giữa)");
+  const GI = E(`(() => { const S = BCA.S; return {k: S.wb.sau.kieu, c: S.wb.sau.chup, moi: S.wb.sau.moi, nh: bcaNhanWB(S, 1).join(" | ")}; })()`);
+  ok(GI.k === "giua" && GI.c === "2020-06-01" && GI.moi === false && /SAU\?/.test(GI.nh) && /chưa rõ trước hay sau/.test(GI.nh), `chỉ có ảnh chụp 01/06/2020 (giữa 15/05 và 15/06): ô sau «${GI.nh}»`);
+  // không có ảnh chụp sau thay đổi
+  E(`WBMOI = "9999"; 0`); $("bcaXemB").click(); await sleep(50); await until(() => E("!!BCA.S && !BCA.chay && BCA.S.Mo.cach === 'tg'"), 30000, "xem lại (không có)");
+  const KH = E(`(() => { const S = BCA.S, tr = bcaTrongWB(S); return {k: S.wb.sau.kieu, cv: !!S.wb.sau.cv, moi: S.wb.sau.moi, ban: S.wb.truoc.ban, mn: S.wb.moiNhat, tr: tr && tr[1] && tr[1].join(" | ")}; })()`);
+  ok(KH.k === "khong" && !KH.cv && KH.moi === false && KH.ban === "2017-03-29" && KH.mn === "2016-11-02" && /không có ảnh chụp sau thay đổi/.test(KH.tr) && /02\/11\/2016/.test(KH.tr),
+     `không có ảnh chụp sau thay đổi: ô sau để trống, ghi «${KH.tr}»`);
 
   // ---------- 6. xuất
   let nb = blobs.length; $("bcaXuat").click(); await until(() => blobs.length > nb, 20000, "PNG");
@@ -112,10 +127,16 @@ const {ok, xong} = require("./kiemtra"), {moTrang, loiJS} = require("./trang");
     const dv = new DataView(u8.buffer, u8.byteOffset + p), len = dv.getUint32(18, true), nl = dv.getUint16(26, true), xl = dv.getUint16(28, true), n = new TextDecoder().decode(u8.subarray(p + 30, p + 30 + nl)), d0 = p + 30 + nl + xl;
     ten.push(n); if (/\.csv$/.test(n)) csv = new TextDecoder().decode(u8.subarray(d0, d0 + len)); if (/truoc_2020-05-15\.tif$/.test(n)) tif0 = u8.subarray(d0, d0 + 4); p = d0 + len; }
   ok(z.type === "application/zip" && ten.some(n => /^vung1_giam_2019-2020_bang_chung\.png$/.test(n)) && ten.some(n => /_truoc_2020-05-15\.tif$/.test(n)) && ten.some(n => /_sau_2020-06-15\.tif$/.test(n)) &&
-     ten.some(n => /_wayback_truoc_2017-03-29\.tif$/.test(n)) && ten.includes("bang_chung.csv") && tif0 && tif0[0] === 0x49 && tif0[1] === 0x49 && tif0[2] === 42 && E("GEN.doc") === docTr,
+     ten.some(n => /_wayback_truoc_chup_2016-11-02\.tif$/.test(n)) && !ten.some(n => /_wayback_sau_/.test(n)) && ten.includes("bang_chung.csv") && tif0 && tif0[0] === 0x49 && tif0[1] === 0x49 && tif0[2] === 42 && E("GEN.doc") === docTr,
      "ZIP kèm GeoTIFF: " + ten.join(", "));
   const dc = csv.replace(/^﻿/, "").split(/\r?\n/), cot = dc[0].split(","), r1 = Object.fromEntries(cot.map((c, k) => [c, dc[1].split(",")[k]]));
-  ok(r1.id === "1" && r1.truoc === "2020-05-15" && r1.sau === "2020-06-15" && r1.cach_chon === "tg" && r1.to_hop === "B4-B3-B2" && r1.wayback_truoc === "2017-03-29" && r1.wayback_moi === "0", `CSV: ${dc[1].slice(0, 120)}`);
+  ok(r1.id === "1" && r1.truoc === "2020-05-15" && r1.sau === "2020-06-15" && r1.cach_chon === "tg" && r1.to_hop === "B4-B3-B2" && r1.wayback_truoc === "2017-03-29" && r1.wayback_moi === "0" &&
+     r1.wayback_chup_truoc === "2016-11-02" && r1.wayback_chup_sau === "" && r1.wayback_sau_kieu === "khong", `CSV: ${dc[1].slice(0, 160)}`);
+  // không đọc được siêu dữ liệu: lùi về cách chọn theo ngày phát hành, ghi rõ trên hình
+  E(`WBLOI = true; WBMOI = "2021-06-09"; WBC_NHO.clear(); 0`); $("bcaXemB").click(); await sleep(50); await until(() => E("!!BCA.S && !BCA.chay && BCA.S.Mo.cach === 'tg'"), 30000, "xem lại (lỗi siêu dữ liệu)");
+  const LO = E(`(() => { const S = BCA.S; return {theo: S.wb && S.wb.theoChup, s: S.wb && S.wb.sau.ban, nh: bcaNhanWB(S, 0).join(" | ")}; })()`);
+  ok(LO.theo === false && /ngày chụp chưa rõ/.test(LO.nh), `không đọc được ngày chụp: lùi về ngày phát hành (sau = bản ${LO.s}), nhãn «${LO.nh}»`);
+  E(`WBLOI = false; 0`);
 
   // ---------- 7. chi tiết vùng, tiếng Nga
   $("bcaDong").click(); await sleep(30);

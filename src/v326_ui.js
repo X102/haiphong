@@ -148,7 +148,8 @@ async function bcaWBve(rel, g, z, tok) {                  // ghép ô của bả
   await xbHang(viec, 6);
   return co ? cv : null;
 }
-async function bcaWB(g, tb, ta, co, tok) {                // bản phát hành gần nhất trước tb và bản đầu tiên có ảnh mới sau ta
+async function bcaWBph(g, tb, ta, co, tok) {              // (cách cũ, đến bản 3.35) bản phát hành gần nhất trước tb và bản đầu tiên có ô ảnh khác sau ta;
+                                                         // từ bản 3.36 chỉ dùng khi không đọc được ngày chụp
   if (typeof REL === "undefined" || !REL.length || typeof timCha !== "function") return null;
   const z = bcaWBz(g, co), o = bcaWBo(g, z), cc = {z, x: (o.tx0 + o.tx1) >> 1, y: (o.ty0 + o.ty1) >> 1};
   let iT = -1; REL.forEach((q, k) => { if (q[0] <= tb) iT = k; }); if (iT < 0) iT = 0;
@@ -167,6 +168,76 @@ async function bcaWB(g, tb, ta, co, tok) {                // bản phát hành g
   return cT || cS ? {truoc: {cv: cT, ban: tenBan(rT)}, sau: {cv: cS, ban: tenBan(rS), moi}, z} : null;
 }
 
+/* ---------------- bản 3.36: ảnh Esri Wayback trước – sau theo NGÀY CHỤP ----------------
+   Esri hay phát hành lại cùng một lần chụp dưới mã ô mới, nên bản phát hành sau ngày thay đổi (kể cả bản đầu tiên có ô ảnh khác) vẫn có thể
+   là ảnh chụp từ trước thay đổi: hai ô «trước» và «sau» khi đó gần như một ảnh, còn nhãn ngày phát hành làm tưởng là ảnh sau thay đổi.
+   Từ bản 3.36: đọc ô của mọi bản phát hành từ bản cuối trước ngày tb đến bản mới nhất (tilemap, ô chứa điểm đại diện của vùng), gộp các bản
+   liền nhau dùng chung một ô, hỏi ngày chụp của mỗi phiên bản ô ở lớp siêu dữ liệu World_Imagery_Metadata của bản đó (SRC_DATE tại điểm đại
+   diện, lớp cùng độ phân giải với mức ô đang ghép, thưa dần nếu trống). TRƯỚC = lần chụp muộn nhất không sau tb (ngày quan sát cuối trước
+   thay đổi); SAU = lần chụp sớm nhất không trước ta (ngày quan sát đầu sau thay đổi). Không có thì lấy lần chụp giữa tb và ta (ghi «chưa rõ
+   trước hay sau thay đổi»), hoặc để trống ô SAU và ghi «không có ảnh chụp sau thay đổi» kèm ngày chụp mới nhất. Không đọc được siêu dữ
+   liệu (mạng, dịch vụ) thì quay về cách cũ bcaWBph và ghi rõ trên hình rằng ngày chụp chưa rõ. */
+const WB_MD = "https://metadata.maptiles.arcgis.com/arcgis/rest/services/World_Imagery_Metadata_", WBC_NHO = new Map();
+function wbLopMD(z) { return Math.max(0, Math.min(13, 23 - z)); }          // mức ô z -> lớp siêu dữ liệu cùng độ phân giải (z 19 ≈ 0,3 m -> lớp 4)
+function wbNgayMD(v) { const s = String(v == null ? "" : v); return /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : null; }
+async function wbChup(rel, lon, lat, z) {                 // ngày chụp ảnh của bản rel tại (lon, lat), mức ô z -> {ngay, res, nguon} | null (không có) | undefined (không hỏi được)
+  const ten = typeof REL_MD !== "undefined" ? REL_MD[rel] : null; if (!ten || typeof jsonp !== "function") return undefined;
+  const L0 = wbLopMD(z);
+  for (let L = L0; L <= Math.min(13, L0 + 3); L++) {
+    const k = `${rel}|${L}|${lon.toFixed(6)}|${lat.toFixed(6)}`;
+    if (!WBC_NHO.has(k)) WBC_NHO.set(k, jsonp(`${WB_MD}${ten}/MapServer/${L}/query?where=1%3D1&geometry=${lon.toFixed(6)},${lat.toFixed(6)}&geometryType=esriGeometryPoint` +
+      `&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=SRC_DATE,SRC_RES,NICE_DESC&returnGeometry=false`).then(j => {
+        if (!j || j.error) return undefined;
+        const a = j.features && j.features[0] && j.features[0].attributes, n = a && wbNgayMD(a.SRC_DATE);
+        return n ? {ngay: n, res: +a.SRC_RES || null, nguon: a.NICE_DESC || ""} : null; }, () => undefined));
+    const v = await WBC_NHO.get(k);
+    if (v === undefined) { WBC_NHO.delete(k); return undefined; }          // lỗi: không nhớ, lần sau hỏi lại
+    if (v) return v;
+  }
+  return null;
+}
+async function bcaWB(g, tb, ta, co, tok, pt) {            // bản 3.36: chọn theo ngày chụp (xem chú thích trên)
+  if (typeof REL === "undefined" || !REL.length || typeof timCha !== "function") return null;
+  const z = bcaWBz(g, co), p = pt && isFinite(pt[0]) && isFinite(pt[1]) ? pt : CORE.m2ll((g.bb[0] + g.bb[2]) / 2, (g.bb[1] + g.bb[3]) / 2);
+  const n = 1 << z, s = 2 * XB_R / n, mx = p[0] * XB_R / 180, my = Math.log(Math.tan(Math.PI / 4 + p[1] * Math.PI / 360)) * XB_R / Math.PI;
+  const cc = {z, x: Math.floor((mx + XB_R) / s), y: Math.floor((XB_R - my) / s)};             // ô chứa điểm đại diện
+  bcaTT(T("Esri Wayback: tìm ngày chụp ảnh trước và sau…"));
+  let i0 = -1; REL.forEach((q, k) => { if (q[0] <= tb) i0 = k; }); if (i0 < 0) i0 = 0;
+  const ids = new Array(REL.length).fill(null), viec = [];
+  for (let i = i0; i < REL.length; i++) viec.push(async () => { if (tok !== BCA.tok) return; try { const t = await timCha(REL[i][1], cc); ids[i] = t && t !== "chan" ? t : null; } catch (e) { ids[i] = null; } });
+  await xbHang(viec, 6); if (tok !== BCA.tok) throw ttDung();
+  const pb = [];                                          // phiên bản ô: các bản phát hành liền nhau dùng chung một ô
+  for (let i = i0; i < REL.length; i++) { const t = ids[i]; if (!t) continue; const q = pb[pb.length - 1];
+    if (q && q.r === t.r && q.k === t.k) q.i1 = i; else pb.push({r: t.r, k: t.k, i0: i, i1: i}); }
+  if (!pb.length) return null;
+  await xbHang(pb.map(q => async () => { if (tok !== BCA.tok) return; q.chup = await wbChup(REL[q.i1][1], p[0], p[1], z - (q.k || 0)); }), 4);
+  if (tok !== BCA.tok) throw ttDung();
+  const coN = pb.filter(q => q.chup && q.chup.ngay);
+  if (!coN.length) { const R = await bcaWBph(g, tb, ta, co, tok); if (R) R.theoChup = false; return R; }
+  const chon = (a, f) => a.reduce((m, q) => (!m || f(q.chup.ngay, m.chup.ngay) ? q : m), null);      // phiên bản có ngày chụp lớn nhất / nhỏ nhất
+  const qT = chon(coN.filter(q => q.chup.ngay <= tb), (a, b) => a > b), qS = chon(coN.filter(q => q.chup.ngay >= ta), (a, b) => a < b),
+        qG = qS ? null : chon(coN.filter(q => q.chup.ngay > tb && q.chup.ngay < ta), (a, b) => a > b), qM = chon(coN, (a, b) => a > b), q2 = qS || qG;
+  bcaTT(T("Esri Wayback: ghép ô ảnh…"));
+  const [cT, cS] = await Promise.all([qT ? bcaWBve(REL[qT.i0][1], g, z, tok) : null, q2 ? bcaWBve(REL[q2.i0][1], g, z, tok) : null]); if (tok !== BCA.tok) throw ttDung();
+  const goi = (q, cv) => (q ? {cv, ban: (REL.find(x => String(x[1]) === String(q.r)) || REL[q.i0])[0], chup: q.chup.ngay, res: q.chup.res, nguon: q.chup.nguon}   // bản phát hành gốc của ô
+    : {cv: null, ban: "", chup: null, res: null, nguon: ""});
+  const kieu = qS ? "sau" : qG ? "giua" : "khong";
+  return {truoc: goi(qT, cT), sau: Object.assign(goi(q2, cS), {moi: kieu === "sau", kieu}), z, theoChup: true, moiNhat: qM.chup.ngay,
+    phienBan: pb.map(q => ({ban: REL[q.i0][0] + (q.i1 > q.i0 ? "…" + REL[q.i1][0] : ""), chup: q.chup ? q.chup.ngay : null}))};
+}
+function bcaNhanWB(S, k) {                                // nhãn ô Esri Wayback
+  const w = k ? S.wb.sau : S.wb.truoc, v = T(k ? "SAU" : "TRƯỚC");
+  if (!S.wb.theoChup) return [`${v} · Esri Wayback`, T("bản phát hành {d}", {d: w.ban}), k && !w.moi ? T("chưa có ảnh độ phân giải cao mới hơn") : T("ngày chụp chưa rõ (không đọc được siêu dữ liệu)")];
+  if (!w.cv) return [`${v} · Esri Wayback`];
+  const l2 = T("chụp {d}", {d: hqNgay(w.chup)}) + (w.res ? ` · ${hqSo(w.res, 2)} m` : "");
+  return k && w.kieu === "giua" ? [`${T("SAU?")} · Esri Wayback`, l2, T("chụp giữa hai ngày quan sát: chưa rõ trước hay sau thay đổi")] : [`${v} · Esri Wayback`, l2, T("bản phát hành {d}", {d: w.ban})];
+}
+function bcaTrongWB(S) {                                  // chữ cho ô Esri Wayback không có ảnh
+  if (!S.wb || !S.wb.theoChup) return null;
+  return [S.wb.truoc.cv ? null : [T("không có ảnh chụp trước thay đổi")],
+          S.wb.sau.cv ? null : [T("không có ảnh chụp sau thay đổi"), S.wb.moiNhat ? T("ảnh mới nhất chụp {d}", {d: hqNgay(S.wb.moiNhat)}) : ""]];
+}
+
 /* ---------------- chuẩn bị một vùng (đọc ảnh) ---------------- */
 async function bcaChuanBi(K, ky, d, o, tok) {
   if (d.tg === undefined) hqVbdTG(K, ky, d);
@@ -178,8 +249,8 @@ async function bcaChuanBi(K, ky, d, o, tok) {
     Ms.push(M);
   }
   let wb = null;
-  if (o.wb) { const tb = Ms[0] && Ms[0].loai === "canh" ? Ms[0].ngay : Mo.ds[0].moc, ta = Ms[1] && Ms[1].loai === "canh" ? Ms[1].ngay : Mo.ds[1].moc;
-    try { wb = await bcaWB(g, tb, ta, +o.co || 420, tok); } catch (e) { if (e.dung) throw e; wb = null; } }
+  if (o.wb) { const tb = Mo.ds[0].moc, ta = Mo.ds[1].moc;                // bản 3.36: mốc là hai ngày quan sát kề thay đổi (hoặc hai ngày, hai năm đã chọn)
+    try { wb = await bcaWB(g, tb, ta, +o.co || 420, tok, [d.lonD, d.latD]); } catch (e) { if (e.dung) throw e; wb = null; } }
   bcaTT("");
   return {K, ky, d, ng, g, mp, mat, Mo, Ms, wb};
 }
@@ -231,6 +302,9 @@ function bcaDoThi(x, S, ox, oy, w, h) {                   // chuỗi của vùng
   S.Ms.forEach((M, k) => { if (!M) return; const t = M.loai === "nam" ? M.nam + 0.5 : HQC.namTP(M.ngay); if (t < t0 - 0.5 || t > t1 + 0.5) return; const px = Math.max(L, Math.min(R, X(t)));
     x.strokeStyle = k ? "#14843b" : "#2563eb"; x.lineWidth = 1.5; x.setLineDash([4, 3]); x.beginPath(); x.moveTo(px, T0); x.lineTo(px, B); x.stroke(); x.setLineDash([]);
     x.fillStyle = x.strokeStyle; x.fillText(T(k ? "sau" : "trước"), px + 3, T0 + 11 + 12 * k); });
+  if (S.wb && S.wb.theoChup) [S.wb.truoc, S.wb.sau].forEach((q, k) => {     // bản 3.36: ngày chụp ảnh Wayback (tam giác ở đáy)
+    if (!q || !q.cv || !q.chup) return; const t = HQC.namTP(q.chup); if (t < t0 - 0.5 || t > t1 + 0.5) return; const px = Math.max(L, Math.min(R, X(t)));
+    x.fillStyle = k ? "#14843b" : "#2563eb"; x.beginPath(); x.moveTo(px, B - 9); x.lineTo(px - 5, B); x.lineTo(px + 5, B); x.closePath(); x.fill(); });
   return true;
 }
 function bcaVe(S, o) {                                    // -> {cv, tep: [{ten, du}] (GeoTIFF nếu cần), hang: thông tin cho CSV}
@@ -242,7 +316,7 @@ function bcaVe(S, o) {                                    // -> {cv, tep: [{ten,
   // hàng chỉ số (khi hàng đầu là tổ hợp băng)
   const cId = o.cs || bcaCSMacDinh(K, ng), c = bcaCSCo(ng).find(q => q.id === cId);
   if (o.csHang && ke.loai === "rgb" && c) { const kq = S.Ms.map(M => (M ? bcaCSRGBA(M, ng, c) : null)); hang.push({loai: "anh", o: kq.map(q => (q ? bcaCanvas(q.rgba, g.w, g.h) : null)), mo: T(c.ten), cs: c}); }
-  if (S.wb && o.wb) hang.push({loai: "wb", o: [S.wb.truoc.cv, S.wb.sau.cv], mo: "Esri Wayback"});
+  if (S.wb && o.wb) hang.push({loai: "wb", o: [S.wb.truoc.cv, S.wb.sau.cv], mo: "Esri Wayback", trong: bcaTrongWB(S)});
   if (typeof bcaHangThem === "function") bcaHangThem(S, o, hang);          // bản 3.31: hàng phát hiện thay đổi cổ điển
   const coDo = o.doThi && d.chuoi && d.chuoi.t && d.chuoi.t.length > 1, hDo = coDo ? 160 : 0;
   const cvTam = document.createElement("canvas"), xt = cvTam.getContext("2d"); if (xt) xt.font = "11.5px sans-serif";
@@ -253,6 +327,8 @@ function bcaVe(S, o) {                                    // -> {cv, tep: [{ten,
     T("Ảnh: {n}, {r} m/điểm ảnh, kéo giãn phân vị {lo}–{hi} % {c}.", {n: ttNgan(ng), r: Math.round(g.res * Math.cos(d.lat * Math.PI / 180)), lo: o.lo, hi: o.hi, c: T(o.keo === "rieng" ? "riêng từng ảnh" : "chung cho trước và sau")}) +
       (S.Mo.lui ? " " + T("Không có chuỗi theo ngày: dùng ảnh tổng hợp đầu và cuối kỳ.") : ""),
     T("Nguồn: {s}{w}. Xuất từ Geoportal lớp phủ Hải Phòng ngày {d}.", {s: BCA_NGUON[ng] || ttNgan(ng), w: S.wb && o.wb ? "; Esri World Imagery Wayback" : "", d: new Date().toISOString().slice(0, 10)})];
+  if (S.wb && o.wb) dongCuoi.splice(dongCuoi.length - 1, 0, S.wb.theoChup ? T("Esri Wayback: ảnh chọn theo ngày chụp (siêu dữ liệu Esri tại điểm đại diện), không theo ngày phát hành; ▲ trên đồ thị: ngày chụp.")
+    : T("Esri Wayback: không đọc được ngày chụp, ảnh chọn theo ngày phát hành nên có thể là ảnh chụp trước thay đổi."));
   if (typeof bcaDongThem === "function") dongCuoi.splice(2, 0, ...bcaDongThem(S, o));
   const dongs = xt ? [].concat(...dongCuoi.map(s => bcaDong(xt, s, W - 2 * pad))) : dongCuoi;
   const H0 = 52, H = H0 + hang.length * (chh + pad) + (coDo ? hDo + pad : 0) + 14 * dongs.length + pad + 4;
@@ -267,9 +343,10 @@ function bcaVe(S, o) {                                    // -> {cv, tep: [{ten,
       [0, 1].forEach(k => { const ox = pad + k * (cw + pad), im = h.o[k];
         x.fillStyle = "#e4e7ec"; x.fillRect(ox, y, cw, chh);
         if (im) { x.imageSmoothingEnabled = h.loai === "wb"; x.drawImage(im, 0, 0, im.width, im.height, ox, y, cw, chh); }
-        else { x.fillStyle = "#667085"; x.font = "12px sans-serif"; x.fillText(T("không có ảnh phù hợp"), ox + 10, y + chh / 2); }
+        else { x.fillStyle = "#667085"; x.font = "12px sans-serif"; const tr = h.trong && h.trong[k] ? h.trong[k] : [T("không có ảnh phù hợp")];
+          tr.forEach((s, j) => { if (s) x.fillText(s, ox + 10, y + chh / 2 + 16 * j); }); }
         bcaVienVe(x, S, ox, y, cw, chh, mau);
-        const nh = h.nhan ? h.nhan[k] : h.loai === "wb" ? [`${T(k ? "SAU" : "TRƯỚC")} · Esri Wayback`, T("bản phát hành {d}", {d: (k ? S.wb.sau : S.wb.truoc).ban}), k && !S.wb.sau.moi ? T("chưa có ảnh độ phân giải cao mới hơn") : ""]
+        const nh = h.nhan ? h.nhan[k] : h.loai === "wb" ? bcaNhanWB(S, k)
           : hk === 0 ? bcaNhanMoc(S, k).concat([h.mo]) : [`${T(k ? "SAU" : "TRƯỚC")} · ${h.mo}`];
         bcaNhanO(x, ox, y, nh);
         if (k === 0) bcaThuoc(x, S, ox, y, cw, chh);
@@ -284,10 +361,12 @@ function bcaVe(S, o) {                                    // -> {cv, tep: [{ten,
   const M0 = S.Ms[0], M1 = S.Ms[1], ngayM = M => (!M ? "" : M.loai === "nam" ? String(M.nam) : M.ngay);
   return {cv, hang: {id: d.id, chieu: d.loai, dien_tich_ha: +d.ha.toFixed(4), tam_vi_do: +d.lat.toFixed(7), tam_kinh_do: +d.lon.toFixed(7), nguon: ng, to_hop: ke.nhan,
     cach_chon: S.Mo.cach, truoc: ngayM(M0), sau: ngayM(M1), vung_khong_may_truoc: M0 ? +M0.fv.toFixed(3) : "", vung_khong_may_sau: M1 ? +M1.fv.toFixed(3) : "",
-    wayback_truoc: S.wb && o.wb ? S.wb.truoc.ban : "", wayback_sau: S.wb && o.wb ? S.wb.sau.ban : "", wayback_moi: S.wb && o.wb ? (S.wb.sau.moi ? 1 : 0) : "", thoi_diem: hqTGChu(r)},
+    wayback_truoc: S.wb && o.wb ? S.wb.truoc.ban : "", wayback_sau: S.wb && o.wb ? S.wb.sau.ban : "", wayback_moi: S.wb && o.wb ? (S.wb.sau.moi ? 1 : 0) : "",
+    wayback_chup_truoc: S.wb && o.wb && S.wb.theoChup ? S.wb.truoc.chup || "" : "", wayback_chup_sau: S.wb && o.wb && S.wb.theoChup ? S.wb.sau.chup || "" : "",
+    wayback_sau_kieu: S.wb && o.wb ? (S.wb.theoChup ? S.wb.sau.kieu : "theo_ngay_phat_hanh") : "", thoi_diem: hqTGChu(r)},
     rgba: hang[0].rgba};
 }
-const BCA_COT = ["id", "chieu", "dien_tich_ha", "tam_vi_do", "tam_kinh_do", "nguon", "to_hop", "cach_chon", "truoc", "sau", "vung_khong_may_truoc", "vung_khong_may_sau", "wayback_truoc", "wayback_sau", "wayback_moi", "thoi_diem"];
+const BCA_COT = ["id", "chieu", "dien_tich_ha", "tam_vi_do", "tam_kinh_do", "nguon", "to_hop", "cach_chon", "truoc", "sau", "vung_khong_may_truoc", "vung_khong_may_sau", "wayback_truoc", "wayback_sau", "wayback_moi", "wayback_chup_truoc", "wayback_chup_sau", "wayback_sau_kieu", "thoi_diem"];
 async function bcaByte(cv, dd) {                          // canvas -> byte ảnh (toBlob; trình duyệt không có thì toDataURL)
   const type = dd === "jpg" ? "image/jpeg" : "image/png";
   const b = await new Promise(ok => { let xong = false; const t = setTimeout(() => { if (!xong) { xong = true; ok(null); } }, 8000);
@@ -360,7 +439,7 @@ async function bcaXuat() {
       tep.push({ten: `${ten}_bang_chung.${o.dd === "jpg" ? "jpg" : "png"}`, du: await bcaByte(R.cv, o.dd)}); hang.push(R.hang);
       if (o.tif) { S.Ms.forEach((M, i) => { if (M && R.rgba && R.rgba[i]) tep.push({ten: `${ten}_${i ? "sau" : "truoc"}_${(M.loai === "nam" ? M.nam : M.ngay)}.tif`, du: bcaTif(R.rgba[i], S.g.w, S.g.h, S.g)}); });
         if (S.wb && o.wb) [S.wb.truoc, S.wb.sau].forEach((q, i) => { if (!q.cv) return; const x = q.cv.getContext && q.cv.getContext("2d"); let im = null; try { im = x && x.getImageData(0, 0, q.cv.width, q.cv.height); } catch (e) { im = null; }
-          if (im && im.data) { const gw = {res: (S.g.bb[2] - S.g.bb[0]) / q.cv.width, x0: S.g.bb[0], y1: S.g.bb[3]}; tep.push({ten: `${ten}_wayback_${i ? "sau" : "truoc"}_${q.ban}.tif`, du: bcaTif(im.data, q.cv.width, q.cv.height, gw)}); } }); }
+          if (im && im.data) { const gw = {res: (S.g.bb[2] - S.g.bb[0]) / q.cv.width, x0: S.g.bb[0], y1: S.g.bb[3]}; tep.push({ten: `${ten}_wayback_${i ? "sau" : "truoc"}_${q.chup ? "chup_" + q.chup : q.ban}.tif`, du: bcaTif(im.data, q.cv.width, q.cv.height, gw)}); } }); }
       await new Promise(r => setTimeout(r, 0));
     }
     const goc = hqTenTep(K, ky.k + "_bang_chung");
