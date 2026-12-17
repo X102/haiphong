@@ -141,7 +141,7 @@ function hqVbdPoly(K, d) {                                // viền của vùng 
 function hqVbdLop() {                                     // viền các vùng đầu bảng trên bản đồ (khi đang mở thẻ)
   if (HQV.lop) { map.removeLayer(HQV.lop); HQV.lop = null; } HQV.poly = {};
   const K = HQ.kq, ky = hqKyDang(); if (!K || !ky || HQ.tab !== "vbd" || hq$("hqP").hidden || HQV.vien === false) return;
-  const ds = hqVbdXep(hqVbdDS(K, ky).ds).slice(0, Math.max(HQV.xem, 200)); HQV.lop = L.layerGroup().addTo(map);
+  const ds = typeof hqVbdLopDS === "function" ? hqVbdLopDS(K, ky) : hqVbdXep(hqVbdDS(K, ky).ds).slice(0, Math.max(HQV.xem, 200)); HQV.lop = L.layerGroup().addTo(map);   // 3.36.1: mọi vùng trong khung nhìn
   ds.forEach(d => { const on = HQV.chon === d.id;
     const ly = L.geoJSON({type: "MultiPolygon", coordinates: hqVbdPoly(K, d)}, {pmIgnore: true, style: {color: HQV.MAU[d.loai], weight: on ? 3 : 1.4, fill: on, fillOpacity: 0.15, opacity: 0.95}})
       .bindTooltip(`#${d.id} · ${T(d.loai === "giam" ? "giảm" : "tăng")} · ${d.ha.toFixed(2)} ${T("ha")}`, {sticky: true})

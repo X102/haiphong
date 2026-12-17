@@ -1,7 +1,7 @@
 {
   "name": "hp-geoportal-desktop",
   "private": true,
-  "version": "3.35.1",
+  "version": "3.36.1",
   "description": "HP Geoportal, bản ứng dụng máy tính dựng bằng Tauri 2",
   "type": "module",
   "scripts": {

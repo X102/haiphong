@@ -56,7 +56,7 @@ async function gekGui(kml, bb, nhan, tenTep, ev) {        // chép KML, mở Goo
 /* ---------------- vùng biến động (Hồi quy chỉ số, bản 3.23) ---------------- */
 const HQV_GE_COT = ["ky", "chi_so", "chieu", "dien_tich_ha", "dien_tich_manh_ha", "so_diem_anh", "tam_vi_do", "tam_kinh_do", "dai_dien_vi_do", "dai_dien_kinh_do", "xa",
   "he_so_goc_tb", "r2_tb", "nuoc_sang_dat_pct", "dat_sang_nuoc_pct", "kieu_bien_dong", "tu_ngay", "den_ngay", "muc_thay_doi", "tin_cay"];
-function hqVbdTen(d) { return `#${d.id} ${T(d.loai === "giam" ? "giảm" : "tăng")} ${d.ha.toFixed(2)} ${T("ha")}`; }
+function hqVbdTen(d) { return d.diem ? `${T("điểm")} ${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}` : `#${d.id} ${T(d.loai === "giam" ? "giảm" : "tăng")} ${d.ha.toFixed(2)} ${T("ha")}`; }
 function hqVbdMoTa(K, ky, d) {
   const r = d.tg, ng = typeof hqNguonTen === "function" ? hqNguonTen(K) : "", u = gekNguon();
   const dong = [`<b>${gekX(T("Vùng #{k}", {k: d.id}))}</b> · <span style="color:${HQV.MAU[d.loai]}">${gekX(T(d.loai === "giam" ? "giảm" : "tăng"))}</span> · ${gekX(K.cs.ten)} · ${gekX(hqKyTen(ky))}${ng ? " · " + gekX(ng) : ""}`,

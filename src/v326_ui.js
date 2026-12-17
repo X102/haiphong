@@ -243,7 +243,7 @@ async function bcaChuanBi(K, ky, d, o, tok) {
   if (d.tg === undefined) hqVbdTG(K, ky, d);
   const ng = GS_NG[o.ng] ? o.ng : bcaNgMacDinh(K), g = bcaLuoi(d, o, ng), mp = hqVbdPoly(K, d), mat = bcaMat(mp, g), Mo = bcaMoc(K, ky, d, o), Ms = [];
   for (const m of Mo.ds) {
-    bcaTT(T("vùng #{k}: đọc ảnh {v} ({s})…", {k: d.id, v: T(m.vai === "truoc" ? "trước" : "sau"), s: ttNgan(ng)}));
+    bcaTT(d.diem ? T("điểm: đọc ảnh {v} ({s})…", {v: T(m.vai === "truoc" ? "trước" : "sau"), s: ttNgan(ng)}) : T("vùng #{k}: đọc ảnh {v} ({s})…", {k: d.id, v: T(m.vai === "truoc" ? "trước" : "sau"), s: ttNgan(ng)}));
     let M = m.nam != null ? await bcaDocNam(ng, g, mat, m.nam, K, tok) : await bcaDocCua(ng, g, mat, m.tu, m.den, m.uu, tok);
     if (!M && m.nam == null && Mo.cach === "tg") M = await bcaDocCua(ng, g, mat, bcaCong(m.moc, -60), bcaCong(m.moc, 60), m.moc, tok);   // cửa sổ hẹp không có cảnh: nới ra ± 60 ngày
     Ms.push(M);
@@ -335,7 +335,8 @@ function bcaVe(S, o) {                                    // -> {cv, tep: [{ten,
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const x = cv.getContext("2d");
   if (x) {
     x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.fillStyle = "#111"; x.font = "bold 16px sans-serif";
-    x.fillText(T("Bằng chứng ảnh vệ tinh: vùng #{k} {l}, {a} ha", {k: d.id, l: T(d.loai === "giam" ? "giảm" : "tăng"), a: d.ha.toFixed(2)}), pad, 22);
+    x.fillText(d.diem ? T("Bằng chứng ảnh vệ tinh tại điểm {p} (ô lưới ≈ {m} m, {l})", {p: `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`, m: Math.round(K.res || 0), l: T(d.loai === "giam" ? "giảm" : "tăng")})
+      : T("Bằng chứng ảnh vệ tinh: vùng #{k} {l}, {a} ha", {k: d.id, l: T(d.loai === "giam" ? "giảm" : "tăng"), a: d.ha.toFixed(2)}), pad, 22);
     x.font = "12px sans-serif"; x.fillStyle = "#475467";
     x.fillText([`${T("Hồi quy chỉ số")} ${K.cs.ten}`, hqKyTen(S.ky), d.xa, r ? hqTGKieu(r) + (r.ngSau ? " " + hqNgay(r.ngSau) : "") : ""].filter(Boolean).join(" · "), pad, 40);
     let y = H0;
@@ -378,13 +379,13 @@ function bcaTif(rgba, w, h, g) { const N = w * h, B = [0, 1, 2, 3].map(c => { co
   return XH.tifGhi({w, h, bands: B, rgb: true, res: g.res, x0: g.x0, y1: g.y1, epsg: 3857}); }
 
 /* ---------------- hộp thoại ---------------- */
-function bcaVungDS() { const K = HQ.kq, ky = hqKyDang(); if (!K || !ky) return []; const V = hqVbdDS(K, ky); return BCA.ids.map(id => V.ds.find(d => d.id === id)).filter(Boolean); }
+function bcaVungDS() { const K = HQ.kq, ky = hqKyDang(); if (!K || !ky) return []; if (BCA.diemD) return [BCA.diemD]; const V = hqVbdDS(K, ky); return BCA.ids.map(id => V.ds.find(d => d.id === id)).filter(Boolean); }
 function bcaHopHTML() {
   const o = BCA.o, K = HQ.kq, ng = GS_NG[o.ng] ? o.ng : bcaNgMacDinh(K), B = bcaBangNg(ng), op = (v, ds) => ds.map(([k, t]) => `<option value="${esc(k)}"${String(v) === String(k) ? " selected" : ""}>${esc(t)}</option>`).join("");
   const nguon = Object.keys(GS_NG).filter(k => !/^__/.test(k)).map(k => [k, ttNgan(k)]), to = bcaToCo(ng).map(t => [t[0], T(t[1])]), cs = bcaCSCo(ng).map(c => [c.id, T(c.ten)]);
   const ds = bcaVungDS(), coTG = K && K.canh;
   return `<h3 style="margin:0 0 4px">${esc(T("Bằng chứng ảnh vệ tinh trước – sau"))}</h3>
-    <div class="sm mu">${esc(T("{n} vùng: {ds}", {n: ds.length, ds: ds.slice(0, 12).map(d => "#" + d.id).join(", ") + (ds.length > 12 ? "…" : "")}))}</div>
+    <div class="sm mu">${esc(T("{n} vùng: {ds}", {n: ds.length, ds: ds.slice(0, 12).map(d => d.diem ? T("điểm") : "#" + d.id).join(", ") + (ds.length > 12 ? "…" : "")}))}</div>
     <div class="bca-o">
       <span>${esc(T("Nguồn ảnh"))}</span><span><select id="bcaNg">${op(ng, nguon)}</select></span>
       <span>${esc(T("Tổ hợp băng"))}</span><span><select id="bcaTo">${op(o.to, to)}</select>
@@ -434,8 +435,8 @@ async function bcaXuat() {
       let S = BCA.S && BCA.S.d === d && BCA.S.khoa === bcaKhoaS(o) ? BCA.S : null;
       if (!S) { S = await bcaChuanBi(K, ky, d, o, tok); S.khoa = bcaKhoaS(o); }
       if (tok !== BCA.tok) return;
-      bcaTT(T("vùng #{k}: dựng hình ({i}/{n})…", {k: d.id, i: k + 1, n: ds.length}));
-      const R = bcaVe(S, o), ten = `vung${d.id}_${d.loai}_${ky.k}`;
+      bcaTT(d.diem ? T("điểm: dựng hình…") : T("vùng #{k}: dựng hình ({i}/{n})…", {k: d.id, i: k + 1, n: ds.length}));
+      const R = bcaVe(S, o), ten = d.diem ? `diem_${d.lat.toFixed(5)}_${d.lon.toFixed(5)}_${ky.k}` : `vung${d.id}_${d.loai}_${ky.k}`;
       tep.push({ten: `${ten}_bang_chung.${o.dd === "jpg" ? "jpg" : "png"}`, du: await bcaByte(R.cv, o.dd)}); hang.push(R.hang);
       if (o.tif) { S.Ms.forEach((M, i) => { if (M && R.rgba && R.rgba[i]) tep.push({ten: `${ten}_${i ? "sau" : "truoc"}_${(M.loai === "nam" ? M.nam : M.ngay)}.tif`, du: bcaTif(R.rgba[i], S.g.w, S.g.h, S.g)}); });
         if (S.wb && o.wb) [S.wb.truoc, S.wb.sau].forEach((q, i) => { if (!q.cv) return; const x = q.cv.getContext && q.cv.getContext("2d"); let im = null; try { im = x && x.getImageData(0, 0, q.cv.width, q.cv.height); } catch (e) { im = null; }
@@ -443,9 +444,10 @@ async function bcaXuat() {
       await new Promise(r => setTimeout(r, 0));
     }
     const goc = hqTenTep(K, ky.k + "_bang_chung");
-    if (tep.length === 1) download(`${goc}_vung${ds[0].id}.${o.dd === "jpg" ? "jpg" : "png"}`, new Blob([tep[0].du]), o.dd === "jpg" ? "image/jpeg" : "image/png");
+    if (tep.length === 1) download(`${goc}_${ds[0].diem ? `diem_${ds[0].lat.toFixed(5)}_${ds[0].lon.toFixed(5)}` : "vung" + ds[0].id}.${o.dd === "jpg" ? "jpg" : "png"}`, new Blob([tep[0].du]), o.dd === "jpg" ? "image/jpeg" : "image/png");
     else { tep.push({ten: "bang_chung.csv", du: CORE.toCSV(hang, BCA_COT)}); bcaTT(T("đóng gói ZIP…")); download(goc + ".zip", await XH.zipAsync(tep), "application/zip"); }
-    bcaTT(T("đã xuất {n} vùng", {n: ds.length})); msg(T("đã xuất bằng chứng ảnh của {n} vùng", {n: ds.length}), "ok", 3500);
+    if (ds[0].diem) { bcaTT(T("đã xuất bằng chứng ảnh tại điểm")); msg(T("đã xuất bằng chứng ảnh tại điểm"), "ok", 3500); }
+    else { bcaTT(T("đã xuất {n} vùng", {n: ds.length})); msg(T("đã xuất bằng chứng ảnh của {n} vùng", {n: ds.length}), "ok", 3500); }
   } catch (e) { if (!e.dung) { bcaTT(T("lỗi: {e}", {e: e.message || String(e)})); msg(e.message || String(e), "er", 5000); } }
   finally { if (tok === BCA.tok) { BCA.chay = false; bcaNut(); } }
 }
@@ -468,9 +470,10 @@ function bcaHopVe() {
   const D = bca$("dlgBCA"); if (!D) return; const tt = bca$("bcaTT") ? bca$("bcaTT").textContent : ""; D.innerHTML = bcaHopHTML(); bcaGan(); if (tt) bcaTT(tt);
   if (BCA.S && BCA.S.khoa === bcaKhoaS(BCA.o)) bcaVeXem(); else if (BCA.S) bcaTT(T("Đã đổi cách đọc ảnh: bấm «Xem trước» để đọc lại."));
 }
-function bcaMo(ids) {
+function bcaMo(ids, diem) {                               // bản 3.36.1: diem = vùng giả một ô lưới tại điểm (thẻ «Tại điểm»)
   const K = HQ.kq, ky = hqKyDang(); if (!K || !ky) return; const V = hqVbdDS(K, ky);
-  BCA.ids = (ids && ids.length ? ids : HQV.chon ? [HQV.chon] : []).filter(id => V.ds.some(d => d.id === id));
+  BCA.diemD = diem || null;
+  BCA.ids = diem ? [diem.id] : (ids && ids.length ? ids : HQV.chon ? [HQV.chon] : []).filter(id => V.ds.some(d => d.id === id));
   if (!BCA.ids.length) { msg(T("Chọn ít nhất một vùng (ô tích ở đầu dòng, hoặc bấm vào một dòng)."), "wa", 4000); return; }
   if (!GS_NG[BCA.o.ng]) BCA.o.ng = bcaNgMacDinh(K);
   if (!bcaToCo(BCA.o.ng).some(t => t[0] === BCA.o.to)) BCA.o.to = (bcaToCo(BCA.o.ng).find(t => t[2]) || ["tu"])[0];
