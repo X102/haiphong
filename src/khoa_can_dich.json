@@ -3383,6 +3383,7 @@
 "Tốc độ gần thẳng đứng, trung vị: nơi giống {a}, cả phạm vi {b} mm/năm",
 "giống",
 "xoá kết quả",
+"ô có dữ liệu gần nhất, cách chỗ bấm khoảng {m} m",
 "Lún đất (InSAR, InFORM)",
 "Bộ dữ liệu chưa có dữ liệu InFORM. Chạy mục 6 của notebook InFORM_Lab_v2 trên Colab rồi nạp lại trang.",
 "Tốc độ được đọc gián tiếp từ embedding InFORM, chưa kiểm chứng bằng thuỷ chuẩn hay GNSS. Nên so nơi này với nơi khác, chưa nên dùng con số tuyệt đối.",

@@ -2,6 +2,7 @@
 R337 = [
 ("đang đọc tại điểm…", "чтение в точке…", "reading at the point…"),
 ("chỗ này không có điểm đo InSAR (mặt nước, ruộng, cây cối thường không có)", "здесь нет точек измерения InSAR (обычно их нет на воде, полях и в зарослях)", "no InSAR measurement points here (water, fields and vegetation usually have none)"),
+("ô có dữ liệu gần nhất, cách chỗ bấm khoảng {m} m", "ближайшая ячейка с данными, около {m} м от щелчка", "nearest cell with data, about {m} m from the click"),
 ("đang tìm nơi tương tự…", "поиск похожих мест…", "searching for similar places…"),
 ("phạm vi này nằm ngoài vùng có dữ liệu InFORM", "эта область вне зоны данных InFORM", "this extent is outside the InFORM data area"),
 ("{a} ha giống điểm đã chọn ({p} % diện tích có dữ liệu trong {v})", "{a} га похожи на выбранную точку ({p} % площади с данными, охват: {v})", "{a} ha similar to the selected point ({p} % of the area with data, extent: {v})"),

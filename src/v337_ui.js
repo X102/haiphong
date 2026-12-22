@@ -25,12 +25,19 @@ function ifCos(data, n, N, v, tl) {                       // độ tương đồ
     let s = 0, q = 0; for (let b = 0; b < n; b++) { const x = (data[j + b] - 128) * k[b]; s += x * v[b]; q += x * x; } out[i] = q ? s / Math.sqrt(q) / nv : NaN; }
   return out;
 }
-async function ifDiem(ll) {                               // đọc mọi lớp InFORM và vectơ 16 thành phần tại điểm
-  const I = ifCo(); if (!I) return null; const tok = ++IF.tok, p = CORE.newPoint("⌖", ll.lng, ll.lat, {bo: ""}), S = ifSP(); ifTT(T("đang đọc tại điểm…"));
+async function ifGan(ll, u, res) {                          // 3.37.1: ô có dữ liệu gần điểm bấm nhất, trong khoảng 3 ô (ô InSAR thưa, bấm trúng một ô 84 m rất khó)
+  const m = CORE.to3857(ll.lng, ll.lat), k = 3, cx = (Math.floor(m[0] / res) + .5) * res, cy = (Math.floor(m[1] / res) + .5) * res, h = (k + .5) * res, w = 2 * k + 1;
+  const r = await readBox(u, [cx - h, cy - h, cx + h, cy + h], w, w, true).catch(() => null); if (!r) return null; let bi = null, bd = 1e9;
+  for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) { if (!r.data[(j * w + i) * r.n]) continue; const d = Math.hypot(i - k, j - k); if (d < bd) { bd = d; bi = [cx + (i - k) * res, cy - (j - k) * res]; } }
+  if (!bi) return null; const l = CORE.m2ll(bi[0], bi[1]); return {lng: l[0], lat: l[1], m: Math.round(bd * res * Math.cos(ll.lat * Math.PI / 180))};
+}
+async function ifDiem(ll0) {                               // đọc mọi lớp InFORM và vectơ 16 thành phần tại điểm
+  const I = ifCo(); if (!I) return null; const tok = ++IF.tok, S = ifSP(); ifTT(T("đang đọc tại điểm…"));
+  const gan = await ifGan(ll0, CORE.dataUrl(CFG, I.pc16.replace("{sp}", S.id)), I.o_luoi_m); if (tok !== IF.tok) return null; const ll = gan && gan.m ? gan : ll0, p = CORE.newPoint("⌖", ll.lng, ll.lat, {bo: ""});
   const doc = async u => { try { return await pxAt(CORE.dataUrl(CFG, u), p); } catch (e) { return null; } };
   const [px, ...gt] = await Promise.all([doc(I.pc16.replace("{sp}", S.id)), ...ifLopDS().filter(l => l.kieu !== "rgb").map(async l => [l, await doc(l.duong_dan)])]);
   if (tok !== IF.tok) return null;
-  IF.d = {lat: ll.lat, lng: ll.lng, sp: S.id, v: px ? ifGiai(px, I.ti_le) : null, gt}; ifXoaKQ(); ifDau(); ifTT(IF.d.v ? "" : T("chỗ này không có điểm đo InSAR (mặt nước, ruộng, cây cối thường không có)")); ifVeDiem(); return IF.d;
+  IF.d = {lat: ll.lat, lng: ll.lng, sp: S.id, xa: gan ? gan.m : 0, v: px ? ifGiai(px, I.ti_le) : null, gt}; ifXoaKQ(); ifDau(); ifTT(IF.d.v ? "" : T("chỗ này không có điểm đo InSAR (mặt nước, ruộng, cây cối thường không có)")); ifVeDiem(); return IF.d;
 }
 function ifDau() { if (IF.dau) { map.removeLayer(IF.dau); IF.dau = null; }
   if (IF.d) IF.dau = L.circleMarker([IF.d.lat, IF.d.lng], {radius: 7, color: "#fff", weight: 2, fillColor: "#c93f0a", fillOpacity: 1, interactive: false, pmIgnore: true}).addTo(map); }
@@ -67,7 +74,7 @@ function ifVeKQ() {
 }
 function ifVeDiem() {
   const e = if$("ifD"), d = IF.d; if (!e) return; const b = if$("ifTimB"); if (b) b.disabled = !(d && d.v); if (!d) { e.innerHTML = ""; return; }
-  e.innerHTML = `<div class="mu sm">${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}</div><table>` + d.gt.map(([l, v]) => `<tr><td>${esc(lname(l))}</td><td>${!v || !v[0] ? `<span class="mu">${esc(T("không có dữ liệu"))}</span>` : l.kieu === "lop" ? `<span class="sw" style="background:${l.bang_mau[v[0]]}"></span> ${esc(T(l.ten_lop[v[0]]))}` : xamGT(l, v[0]).replace(/ <span.*$/, "")}</td></tr>`).join("") + "</table>";
+  e.innerHTML = `<div class="mu sm">${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}${d.xa ? `<br>${esc(T("ô có dữ liệu gần nhất, cách chỗ bấm khoảng {m} m", {m: d.xa}))}` : ""}</div><table>` + d.gt.map(([l, v]) => `<tr><td>${esc(lname(l))}</td><td>${!v || !v[0] ? `<span class="mu">${esc(T("không có dữ liệu"))}</span>` : l.kieu === "lop" ? `<span class="sw" style="background:${l.bang_mau[v[0]]}"></span> ${esc(T(l.ten_lop[v[0]]))}` : xamGT(l, v[0]).replace(/ <span.*$/, "")}</td></tr>`).join("") + "</table>";
 }
 function ifVe() {
   const P = if$("ifP"), I = ifCo(), o = IF.o; if (!P) return; const S = ifSP(), op = (v, ds) => ds.map(([k, t]) => `<option value="${esc(k)}"${v === k ? " selected" : ""}>${esc(t)}</option>`).join(""), vs = tgVungDS(), nh = (gp, t) => { const q = vs.filter(x => x[2] === gp); return q.length ? `<optgroup label="${esc(t)}">${op(o.vung, q)}</optgroup>` : ""; };
@@ -108,5 +115,7 @@ function ifNhanNut() { const b = if$("bIF"); if (!b) return; b.querySelector("sp
 })();
 const _buildOverlays337 = buildOverlays;
 buildOverlays = function () { const r = _buildOverlays337.apply(this, arguments); if (if$("ifP") && !if$("ifP").hidden) ifVe(); return r; };
+const _refresh337 = refreshOverlays;                        // 3.37.1: lớp InSAR nằm trên ảnh nền Sentinel-2, DEM và các lớp khác, nếu không sẽ bị che
+refreshOverlays = function () { const r = _refresh337.apply(this, arguments); ifLopDS().forEach((l, i) => { const o = OVL[l.id]; if (o && o.layer && o.layer.setZIndex) o.layer.setZIndex(20 - i); }); return r; };
 const _setLang337 = setLang;
 setLang = function (l) { _setLang337(l); ifNhanNut(); if (if$("ifP") && !if$("ifP").hidden) ifVe(); };
