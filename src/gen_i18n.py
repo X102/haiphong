@@ -776,6 +776,11 @@ _co = {r[0] for r in R}
 R = R + [r for r in R3361 if r[0] not in _co]           # bản 3.36.1: bấm chọn vùng ở mọi chỗ, bằng chứng ảnh tại điểm
 for L_, (moc, them) in HELP3361.items():
     h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
+from gen_i18n_v337 import R337, HELP337
+_co = {r[0] for r in R}
+R = R + [r for r in R337 if r[0] not in _co]             # bản 3.37: lún đất InSAR (InFORM)
+for L_, (moc, them) in HELP337.items():
+    h = HTML[L_]["helpBody"]; j = h.index("</li>", h.index(moc)) + 5; HTML[L_]["helpBody"] = h[:j] + them + h[j:]
 out = {"ru": {}, "en": {}}
 for vi, ru, en in R:
     out["ru"][vi] = ru; out["en"][vi] = en

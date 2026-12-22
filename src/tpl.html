@@ -436,6 +436,7 @@ svg.ic{width:15px;height:15px;flex:none;margin-right:5px;fill:none;stroke:curren
     <symbol id="ic-vungnc" viewBox="0 0 24 24"><path d="M4 9l6-5 8 4-1 5"/><path d="M4 9l2 10 5-1"/><path d="M13 20l1.2-3.6 6-6 2.4 2.4-6 6z"/></symbol>
     <symbol id="ic-giamsat" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/><path d="M7 12.5l2.2-2.5 2 2 2.8-3.5"/></symbol>
     <symbol id="ic-nhiet" viewBox="0 0 24 24"><path d="M10 13.6V5a2 2 0 0 1 4 0v8.6a4 4 0 1 1-4 0z"/><path d="M12 10v6.5"/><path d="M16.5 6h3M16.5 9.5h2.5"/></symbol>
+    <symbol id="ic-lun" viewBox="0 0 24 24"><path d="M3 9h4c2 0 2.5 5 5 5s3-5 5-5h4"/><path d="M12 3v7M9.5 7.5 12 10l2.5-2.5"/><path d="M4 19h16"/></symbol>
     <symbol id="ic-baocao" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h7M9 16.5h7M9 9.5h3"/></symbol>
     <symbol id="ic-mo" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></symbol>
     <symbol id="ic-xuat" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
@@ -1213,6 +1214,7 @@ svg.ic{width:15px;height:15px;flex:none;margin-right:5px;fill:none;stroke:curren
     <li><b>Đọc ảnh trực tuyến không treo (3.35.1)</b>: ô ảnh COG tải về bị hỏng (do mạng hoặc máy chủ) không còn làm «tìm cảnh», ghép ảnh, đọc tại điểm đứng mãi: ô hỏng được tải lại một lần, vẫn hỏng thì cảnh đó được bỏ qua và trang báo một lần; ô trống (0 byte) được coi là không có dữ liệu.</li>
     <li><b>Ảnh Wayback theo ngày chụp (3.36)</b>: trong «Bằng chứng ảnh», ảnh Esri Wayback trước – sau được chọn theo ngày chụp đọc từ lớp siêu dữ liệu của Esri tại điểm đại diện của vùng, không theo ngày phát hành (một bản phát hành mới có thể vẫn chứa ảnh chụp từ nhiều năm trước). Ảnh trước là lần chụp muộn nhất không sau ngày quan sát cuối trước thay đổi, ảnh sau là lần chụp sớm nhất không trước ngày quan sát đầu sau thay đổi; nhãn ghi ngày chụp, độ phân giải và bản phát hành. Chỉ có ảnh chụp giữa hai ngày quan sát thì ô sau ghi «SAU?» (chưa rõ trước hay sau thay đổi); không có ảnh chụp sau thay đổi thì ô sau để trống và ghi ngày chụp mới nhất. Đồ thị chuỗi đánh dấu ngày chụp bằng tam giác; bảng CSV thêm cột wayback_chup_truoc, wayback_chup_sau, wayback_sau_kieu. Không đọc được siêu dữ liệu thì trang chọn theo ngày phát hành như trước và ghi rõ trên hình.</li>
     <li><b>Bấm chọn vùng biến động ở mọi chỗ, bằng chứng ảnh tại điểm (3.36.1)</b>: ở thẻ «Vùng biến động», viền được vẽ cho mọi vùng trong khung nhìn (vùng lớn trước, vẽ lại khi kéo, phóng bản đồ), và bấm vào bất kỳ chỗ có màu nào thuộc một vùng là chọn vùng đó, kể cả chỗ chưa có viền; Ctrl hoặc Shift + bấm để tích. Ở thẻ «Tại điểm», bấm lên bản đồ là xem chuỗi tại chỗ đó; dưới kết quả có nút «Bằng chứng ảnh tại điểm» (ảnh trước – sau của ô lưới chứa điểm) và, khi điểm thuộc một vùng, nút xem vùng và bằng chứng ảnh của vùng.</li>
+    <li><b>Lún đất từ InSAR (3.37)</b>: nút «Lún đất» mở các lớp đọc từ embedding InFORM (Sentinel-1, 2019–2023): tốc độ gần thẳng đứng, tốc độ theo ba quỹ đạo, sáu cụm hành vi, ảnh màu. Bấm lên bản đồ để xem giá trị tại điểm; «Tìm nơi tương tự» đánh dấu những chỗ biến dạng giống điểm đó. Tốc độ là ước lượng gián tiếp, chưa kiểm chứng bằng thuỷ chuẩn hay GNSS.</li>
     <li><b>GeoTIFF</b>: 255 là không có dữ liệu (khai báo nodata), 254 là không quy đổi được sang chú giải đã chọn; kèm tệp .qml cùng tên để QGIS hiện đúng màu và tên lớp.</li>
     <li><b>Độ trong suốt, kích thước</b>: bảng ảnh nền có mục độ trong suốt cho mọi lớp đang hiện; kéo mép bảng điều khiển, cột phải, dải dưới bản đồ để đổi cỡ (nhấp đúp để về mặc định); kéo góc dưới phải của các bảng nổi.</li>
     <li><b>Điện thoại</b>: bảng điều khiển là ngăn kéo dưới màn hình; chạm thanh trên cùng để thu gọn, mở vừa, mở hết, hoặc kéo lên xuống. Nút 🗂 mở ảnh nền và lớp đối chiếu, ⓘ bật thông tin điểm, ☰ đổi cỡ ngăn kéo. Trong chọn vùng, nút "− Loại trừ" thay cho Shift+nhấp; giữ lâu lên một mảng để xoá nhanh.</li>
@@ -2532,7 +2534,7 @@ const NOW = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/
 const ATTR = "Esri World Imagery, Wayback; Copernicus Sentinel-2";
 /*__WAYBACK__*/
 
-const VERSION = "3.36.1";
+const VERSION = "3.37";
 const KEY_STATE = "laymau_hp_state_v1", KEY_CFG = "laymau_hp_cfg_v1";
 const $ = id => document.getElementById(id);
 function ls(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || "null"); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
@@ -3742,6 +3744,7 @@ function setLang(l) {
 /*__V334__*/
 /*__V335__*/
 /*__V3361__*/
+/*__V337__*/
 /*__PWA__*/
 </script>
 </body>
